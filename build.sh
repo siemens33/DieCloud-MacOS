@@ -2,6 +2,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Info.plist")"
+for doc in README.md RELEASE_NOTES.md CHANGELOG.md; do
+  head -n 3 "$ROOT/$doc" | grep -Fq "DieCloude $VERSION для macOS" || { echo "Обновите $doc для $VERSION"; exit 1; }
+done
 BUILD="$ROOT/build"
 APP="$BUILD/DieCloude.app"
 CONTENTS="$APP/Contents"

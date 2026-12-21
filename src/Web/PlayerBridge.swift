@@ -1,16 +1,45 @@
 import Foundation
 
 /// Скрипты управления плеером в WKWebView: используют API `window.__diecloude`
-/// с безопасным DOM-фолбэком по селекторам и `aria-label`.
+/// с безопасным DOM-фолбэком, ограниченным панелью `.playControls`.
 enum PlayerScripts {
+    static let play = """
+    (function(){
+      if (window.__diecloude && typeof window.__diecloude.play === 'function') {
+        return window.__diecloude.play();
+      }
+      var root = document.querySelector('.playControls') || document;
+      var b = root.querySelector('.playControls__play, button.playControl');
+      if (b && !b.classList.contains('playing')) { b.click(); return true; }
+      var a = document.querySelector('audio');
+      if (a && a.paused) { a.play(); return true; }
+      return false;
+    })();
+    """
+
+    static let pause = """
+    (function(){
+      if (window.__diecloude && typeof window.__diecloude.pause === 'function') {
+        return window.__diecloude.pause();
+      }
+      var root = document.querySelector('.playControls') || document;
+      var b = root.querySelector('.playControls__play, button.playControl');
+      if (b && b.classList.contains('playing')) { b.click(); return true; }
+      var a = document.querySelector('audio');
+      if (a && !a.paused) { a.pause(); return true; }
+      return false;
+    })();
+    """
+
     static let togglePlay = """
     (function(){
       if (window.__diecloude && typeof window.__diecloude.togglePlay === 'function') {
         return window.__diecloude.togglePlay();
       }
-      var b = document.querySelector('.playControls__play, button.playControl');
+      var root = document.querySelector('.playControls') || document;
+      var b = root.querySelector('.playControls__play, button.playControl');
       if (!b) {
-        var all = document.querySelectorAll('button[aria-label]');
+        var all = root.querySelectorAll('button[aria-label]');
         for (var i = 0; i < all.length; i++) {
           if (/play current|pause current|воспроизвед|пауз/i.test(all[i].getAttribute('aria-label') || '')) { b = all[i]; break; }
         }
@@ -27,17 +56,16 @@ enum PlayerScripts {
       if (window.__diecloude && typeof window.__diecloude.next === 'function') {
         return window.__diecloude.next();
       }
-      var b = document.querySelector('.skipControls__next, button.playControls__next, button[title*="next" i], button[aria-label*="next" i], button[aria-label*="следующ" i]');
-      var ok = false;
-      if (b && !b.disabled) {
-        try { b.click(); ok = true; } catch(_) {}
-        try { b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })); } catch(_) {}
+      var root = document.querySelector('.playControls') || document;
+      var b = root.querySelector('.skipControl__next, .playControls__next, .skipControls__next, button[title*="next" i], button[aria-label*="next" i], button[aria-label*="следующ" i]');
+      if (b && !b.disabled && !b.classList.contains('disabled')) {
+        try { b.click(); return true; } catch(_) {}
       }
       try {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, which: 39, shiftKey: true, bubbles: true, cancelable: true }));
-        ok = true;
+        return true;
       } catch(_) {}
-      return ok;
+      return false;
     })();
     """
 
@@ -46,17 +74,16 @@ enum PlayerScripts {
       if (window.__diecloude && typeof window.__diecloude.prev === 'function') {
         return window.__diecloude.prev();
       }
-      var b = document.querySelector('.skipControls__previous, button.playControls__previous, button[title*="prev" i], button[aria-label*="previous" i], button[aria-label*="предыдущ" i]');
-      var ok = false;
-      if (b && !b.disabled) {
-        try { b.click(); ok = true; } catch(_) {}
-        try { b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })); } catch(_) {}
+      var root = document.querySelector('.playControls') || document;
+      var b = root.querySelector('.skipControl__previous, .playControls__prev, .playControls__previous, .skipControls__previous, button[title*="prev" i], button[aria-label*="previous" i], button[aria-label*="предыдущ" i]');
+      if (b && !b.disabled && !b.classList.contains('disabled')) {
+        try { b.click(); return true; } catch(_) {}
       }
       try {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37, which: 37, shiftKey: true, bubbles: true, cancelable: true }));
-        ok = true;
+        return true;
       } catch(_) {}
-      return ok;
+      return false;
     })();
     """
 

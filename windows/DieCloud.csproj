@@ -10,8 +10,8 @@
     <AssemblyProduct>DieCloud SoundCloud Client</AssemblyProduct>
     <AssemblyCompany>siemens</AssemblyCompany>
     <AssemblyDescription>High-performance native SoundCloud desktop client for Windows 10/11</AssemblyDescription>
-    <AssemblyVersion>5.0.1.0</AssemblyVersion>
-    <FileVersion>5.0.1.0</FileVersion>
+    <AssemblyVersion>5.0.2.0</AssemblyVersion>
+    <FileVersion>5.0.2.0</FileVersion>
     <StartupObject>DieCloud.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <Resource Include="resources\DieCloudIcon.ico" />
+    <Resource Include="resources\DieCloudeIcon.png" />
     <EmbeddedResource Include="resources\theme-engine.js" />
     <EmbeddedResource Include="resources\adblock-rules.json" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />

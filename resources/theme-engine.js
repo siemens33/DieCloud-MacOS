@@ -1,14 +1,14 @@
 (() => {
   'use strict';
 
-  // DieCloude 4.5.0 — theme engine
+  // DieCloude — theme engine
   // Тегирование + MutationObserver + один <style> + перехват Audio + громкость + горячие клавиши.
 
   const initial = __SETTINGS__;
   const previous = window.__diecloudeThemeEngine;
   if (previous && typeof previous.destroy === 'function') previous.destroy();
 
-  const root = document.documentElement;
+  let root = document.documentElement;
   const STYLE_ID = 'diecloude-theme-engine';
   const VOLUME_KEY = 'dc_saved_volume';
   const MUTED_KEY = 'dc_saved_muted';
@@ -56,7 +56,7 @@
     header: '.header, header[role="banner"]',
     // ВАЖНО: Никаких [class*="playControls"], чтобы не тегировать дочерние элементы .playControls__*!
     player: 'section.playControls, div.playControls:not([class*="playControls__"]), .playControls:not(.playControls *), [data-testid="play-controls"]',
-    playerBar: 'footer, [role="contentinfo"], .player, .player__container',
+    playerBar: '.playControls, [data-testid="play-controls"]',
     artwork: [
       '.sound__coverArt',
       '.trackItem__artwork',
@@ -589,8 +589,7 @@
       }
 
       /* Шапка профиля */
-      html.dc-modern .profileHeader,
-      html.dc-modern [class*="profileHeader"] {
+      html.dc-modern .profileHeader {
         background: linear-gradient(180deg, var(--dc-surface-2), var(--dc-bg)) !important;
         border-bottom: 1px solid var(--dc-line) !important;
       }
@@ -612,16 +611,19 @@
         color: var(--dc-text) !important;
       }
 
-      /* Вейвформа */
-      html.dc-modern .waveform,
-      html.dc-modern [class*="waveform" i] {
-        opacity: .85;
-        filter: saturate(0) brightness(1.3);
+      html.dc-modern .header .headerSearch input {
+        padding-right: 40px !important;
+        text-overflow: ellipsis;
+        box-sizing: border-box;
       }
-      html.dc-modern .waveform:hover,
-      html.dc-modern [class*="waveform" i]:hover {
-        opacity: 1;
-        filter: saturate(.5) brightness(1.4);
+      html.dc-modern .fullListenHero .soundTitle__username {
+        display:inline-block; margin-top:6px !important;
+        padding:2px 8px !important; line-height:1.35 !important;
+        border-radius:6px; background:#121520ba !important; color:#e4e7ef !important;
+      }
+      html.dc-modern .fullListenHero .soundTitle__title {
+        display:block; margin-bottom:6px !important; height:auto !important;
+        max-height:none !important; white-space:normal !important; overflow-wrap:anywhere;
       }
 
       /* ─────────────────────────────────────────────────────────────
@@ -1143,6 +1145,116 @@
         }
       }
 
+
+      html.dc-modern #app > .l-container .l-content,
+      html.dc-modern :is(.listen, .listen__wrapper, .listen__header, .userInfo, .profileHeader, .soundHero) {
+        margin-top: 0 !important;
+        padding-top: 0 !important;
+      }
+      html.dc-modern :is(.soundHero, .fullListenHero, .profileHeader) {
+        border-radius: 0 0 24px 24px !important;
+        box-shadow: inset 0 0 0 1px #ffffff20, 0 12px 30px #0003 !important;
+        isolation: isolate;
+      }
+      html.dc-modern :is(.profileHeaderInfo__userName,.profileHeaderInfo__additional) {
+        background: rgba(15,18,26,.76) !important;
+        color: #fafaff !important;
+        border-radius: 10px !important;
+        padding: 5px 12px !important;
+        -webkit-backdrop-filter: blur(18px);
+        box-shadow: inset 0 0 0 1px #ffffff21;
+      }
+      html.dc-modern .fullListenHero .backgroundGradient,
+      html.dc-modern .profileHeader .profileHeaderBackground {
+        background:radial-gradient(ellipse at 82% 0%,#58617770,transparent 70%),linear-gradient(115deg,#242834,#15171f) !important;
+        border-radius:inherit;
+        overflow:hidden;
+      }
+      html.dc-modern .profileHeaderBackground__visual {background-color:transparent !important}
+      html.dc-modern .profileHeaderBackground::after,
+      html.dc-modern .fullListenHero .backgroundGradient::after {
+        content:""; position:absolute; inset:0; pointer-events:none;
+        background:linear-gradient(115deg,#111520a8,#15172126 80%,#15172142);
+        border-radius:inherit;
+      }
+      html.dc-modern .fullListenHero .soundTitle__title {
+        font-size:clamp(20px,2vw,28px) !important;
+        line-height:1.24 !important;
+        background:transparent !important;
+      }
+      html.dc-modern .playControls__elements > .playControls__control {
+        display:inline-flex !important;align-items:center;justify-content:center;
+        margin-block:0 !important;flex-shrink:0;
+      }
+      html.dc-modern .profileHeaderInfo__avatar {border-radius:50%;box-shadow:0 0 0 3px #ffffff42,0 12px 32px #0005}
+      html.dc-modern .userInfo__stats {padding:14px;background:#ffffff09;border:1px solid #ffffff15;border-radius:16px}
+      html.dc-modern .userInfo .g-tabs__link.active {background:#ffffff12 !important;border-radius:12px}
+      html.dc-modern .profileHeaderInfo__additional:empty,
+      html.dc-modern .profileHeaderInfo__additional:has(> a.creatorBadge:only-child:empty) {display:none !important}
+      html.dc-modern .playControls .playControls__inner,
+      html.dc-modern .playControls .playControls__bg {
+        background:linear-gradient(180deg,#22252e,#15171e) #191b22 !important;
+        width:100% !important;min-width:0 !important;height:56px !important;
+        box-sizing:border-box !important;overflow:visible !important;
+      }
+      html.dc-modern .playControls .playControls__inner {
+        box-shadow:inset 0 1px #ffffff25,0 -6px 24px #0005 !important;
+      }
+      html.dc-modern .playControls .playControls__wrapper,
+      html.dc-modern .playControls .playControls__elements {
+        width:100% !important;min-width:0 !important;height:56px !important;
+        box-sizing:border-box !important;overflow:visible !important;
+        background:transparent !important;
+      }
+      html.dc-modern .playControls .playControls__wrapper {padding:0 20px !important}
+      html.dc-modern .playControls .playControls__elements {gap:8px !important;isolation:isolate}
+      html.dc-modern .playControls .playControls__elements::before {
+        content:"";position:absolute;left:50%;top:0;width:100vw;height:56px;
+        transform:translateX(-50%);pointer-events:none;z-index:-1;
+        background:linear-gradient(#242730,#15171e) #191b22;
+        box-shadow:inset 0 1px #ffffff20;
+      }
+      html.dc-modern .playControls .playControls__elements > * {align-self:center; min-width:0;margin:0 !important}
+      html.dc-modern .playControls .playControls__timeline {flex:1 1 0 !important;min-width:100px}
+      html.dc-modern .playControls .playControls__soundBadge {flex:0 0 clamp(290px,30vw,380px) !important}
+      html.dc-modern .playControls .playbackSoundBadge {width:100% !important;display:flex;align-items:center}
+      html.dc-modern .playControls .playbackSoundBadge__titleContextContainer {min-width:0 !important;flex:1 1 0 !important}
+      html.dc-modern .playControls .playbackSoundBadge__actions {display:flex;align-items:center;flex:none;gap:4px}
+      html.dc-modern .playControls .playControls__elements :is(.playControls__control,.volume__button,.playbackSoundBadge__actions button,.playbackSoundBadge__actions > *,.playbackSoundBadge__actions [role="button"],.shuffleControl,.repeatControl) {
+        width:32px !important;min-width:32px !important;height:32px !important;
+        padding:0 !important;box-sizing:border-box !important;margin:0 !important;
+        display:inline-flex !important;align-items:center;justify-content:center;flex:none !important;
+        border:0 !important;
+      }
+      html.dc-modern .playControls .playControls__volume,
+      html.dc-modern .playControls .volume {display:flex;align-items:center;justify-content:center;width:36px !important}
+      html.dc-modern .playControls .volume__button {top:auto !important;position:relative !important}
+      html.dc-modern .playControls .playbackSoundBadge__actions > :last-child {
+        overflow:visible !important;align-self:center !important;position:relative;
+      }
+      html.dc-modern .playControls .playControls__elements :is(.shuffleControl,.repeatControl,.playbackSoundBadge__actions,.volume__button,.skipControl) svg {
+        width:18px !important;height:18px !important;flex:none !important;
+        margin:0 !important;position:static !important;transform:none !important;
+      }
+      html.dc-modern .playControls .playbackSoundBadge__actions > :last-child :is(a,[role=button],.sc-button) {
+        width:32px !important;height:32px !important;display:inline-flex !important;
+        justify-content:center;align-items:center;padding:0 !important;margin:0 !important;
+        box-sizing:border-box !important;
+      }
+      html.dc-modern .playControls .playControls__elements .shuffleControl {
+        background-size:18px 18px !important;background-position:center !important;
+      }
+      html.dc-modern .playControls .playControls__elements .shuffleControl::before,
+      html.dc-modern .playControls .playControls__elements .shuffleControl::after {
+        background-size:18px 18px !important;background-position:center !important;
+      }
+      html.dc-modern .playControls .playControls__elements .shuffleControl svg {
+        min-width:0 !important;min-height:0 !important;max-width:18px !important;max-height:18px !important;
+      }
+      @media(max-width:1020px){
+        html.dc-modern .playControls .playControls__elements {gap:4px !important}
+        html.dc-modern .playControls .playControls__wrapper {padding-inline:12px !important}
+      }
       /* Focus Mode */
       html.dc-focus [data-dc-right-rail],
       html.dc-focus [data-dc-comments],
@@ -1283,7 +1395,7 @@
     root.classList.toggle('dc-focus', Boolean(s.focus));
     root.classList.toggle('dc-noads', Boolean(s.adBlock));
     applyAccent();
-    fixModernTopGap();
+
   }
 
   // ── Мост в приложение ────────────────────────────────────────────
@@ -1303,7 +1415,13 @@
   const nowPlaying = {
     cleanup: [],
     lastMetaKey: '',
+    lastMeta: null,
     lastPost: 0,
+    lastPlaying: null,
+    applyingMeta: false,
+    resolvedArtworks: new Map(),
+    artProbe: { url: '', status: 'idle', startedAt: 0 },
+    origSetActionHandler: null,
     missingReported: false,
     missingCheckPending: false,
     missingTimer: 0
@@ -1356,7 +1474,12 @@
   }
 
   function attachEqualizer(media) {
-    if (!state.settings.equalizerEnabled || eq.graphs.has(media)) return;
+    if (eq.graphs.has(media)) {
+      eq.elements.add(media);
+      updateEqualizer();
+      return;
+    }
+    if (!state.settings.equalizerEnabled && !state.settings.equalizerNormalization) return;
     try {
       if (!media.crossOrigin && !media.src && !media.currentSrc) {
         media.crossOrigin = 'anonymous';
@@ -1445,16 +1568,58 @@
     return activeMedia || audioElements(document)[0] || Array.from(trackedMedias)[0] || null;
   }
 
+  function syncWebMediaSessionState(playing, position, duration, playbackRate) {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+      if (typeof navigator.mediaSession.setPositionState === 'function' && isFinite(duration) && duration > 0) {
+        const safePos = Math.max(0, Math.min(isFinite(position) ? position : 0, duration));
+        const rate = playing && isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 0;
+        navigator.mediaSession.setPositionState({ duration, playbackRate: rate, position: safePos });
+      }
+    } catch (_) {}
+  }
+
   function postState(a) {
     if (!a) return;
+    const playing = !a.paused && !a.ended;
     const now = performance.now();
-    if (now - nowPlaying.lastPost < 900 && !a.paused) return;
+    if (now - nowPlaying.lastPost < 900 && !a.paused && nowPlaying.lastPlaying === playing) return;
     nowPlaying.lastPost = now;
-    post('state', {
-      playing: !a.paused && !a.ended,
-      position: a.currentTime || 0,
-      duration: isFinite(a.duration) ? a.duration : 0
-    });
+    nowPlaying.lastPlaying = playing;
+    const position = a.currentTime || 0;
+    const duration = isFinite(a.duration) ? a.duration : 0;
+    syncWebMediaSessionState(playing, position, duration, a.playbackRate || 1);
+    post('state', { playing, position, duration });
+    maybePostMeta();
+  }
+
+  function extractArtUrl(el) {
+    if (!el) return '';
+    if (el.tagName === 'IMG') {
+      const s = el.currentSrc || el.src || '';
+      return s && !s.startsWith('data:image/gif') ? s : '';
+    }
+    const sources = [];
+    if (el.style && el.style.backgroundImage) sources.push(el.style.backgroundImage);
+    const attrStyle = el.getAttribute && el.getAttribute('style');
+    if (attrStyle) sources.push(attrStyle);
+    try {
+      const comp = window.getComputedStyle(el).backgroundImage;
+      if (comp && comp !== 'none') sources.push(comp);
+    } catch (_) {}
+    for (const raw of sources) {
+      const m = String(raw).match(/url\(["']?([^"')]+)["']?\)/i);
+      if (m && m[1] && m[1] !== 'none' && !m[1].startsWith('data:image/gif')) {
+        return m[1];
+      }
+    }
+    const img = el.querySelector && el.querySelector('img');
+    if (img) {
+      const s = img.currentSrc || img.src || '';
+      if (s && !s.startsWith('data:image/gif')) return s;
+    }
+    return '';
   }
 
   function readMeta() {
@@ -1490,14 +1655,25 @@
     }
     const artist = clean(rawArtist);
 
-    const artEl = document.querySelector('.playbackSoundBadge__avatar .image__full, .playbackSoundBadge__avatar .sc-artwork, .playbackSoundBadge__avatar');
-    let artwork = '';
-    if (artEl) {
-      const styleBg = (artEl.getAttribute('style') || '').match(/url\(["']?([^"')]+)/i);
-      const img = artEl.matches('img') ? artEl : artEl.querySelector('img');
-      artwork = styleBg?.[1] || img?.src || '';
-      if (artwork) artwork = artwork.replace(/t\d+x\d+/, 't500x500');
+    const artSelectors = [
+      '.playbackSoundBadge__avatar .image__full',
+      '.playbackSoundBadge__avatar .sc-artwork',
+      '.playbackSoundBadge__avatar [style*="background"]',
+      '.playbackSoundBadge__avatar img',
+      '.playbackSoundBadge__avatar',
+      '.listenArtworkWrapper .sc-artwork',
+      '.listenArtworkWrapper img'
+    ];
+    let artworkFallback = '';
+    for (const sel of artSelectors) {
+      const el = document.querySelector(sel);
+      const found = extractArtUrl(el);
+      if (found) {
+        artworkFallback = found;
+        break;
+      }
     }
+    const artwork = artworkFallback ? artworkFallback.replace(/t\d+x\d+/, 't500x500') : '';
 
     let trackURL = '';
     try {
@@ -1508,50 +1684,233 @@
             !url.username && !url.password) trackURL = url.href;
       }
     } catch (_) {}
-    return { title, artist, artwork, trackURL };
+    return { title, artist, artwork, artworkFallback, trackURL };
   }
 
-  // ── Нейтрализация MediaSession (блокировка перемотки 15с в WebKit / Alcove) ──
+  function upgradeArtworkURL(url) {
+    if (!url || typeof url !== 'string' || url.startsWith('data:')) return url || '';
+    return url
+      .replace(/t\d+x\d+/, 't500x500')
+      .replace(/-large(?=\.[a-z0-9]+(?:[?#]|$))/i, '-t500x500');
+  }
+
+  function applyMediaMetadata(title, artist, artSrc) {
+    if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined' || !title) return;
+    const artwork = artSrc ? [{ src: artSrc, sizes: '500x500' }] : [];
+    nowPlaying.applyingMeta = true;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title,
+        artist: artist || 'SoundCloud',
+        artwork
+      });
+    } catch (_) {
+    } finally {
+      nowPlaying.applyingMeta = false;
+    }
+  }
+
+  function rememberResolvedArtwork(sourceURL, dataURL) {
+    if (!sourceURL || !dataURL) return;
+    if (nowPlaying.resolvedArtworks.size >= 60 && !nowPlaying.resolvedArtworks.has(sourceURL)) {
+      const oldestKey = nowPlaying.resolvedArtworks.keys().next().value;
+      if (oldestKey !== undefined) nowPlaying.resolvedArtworks.delete(oldestKey);
+    }
+    nowPlaying.resolvedArtworks.set(sourceURL, dataURL);
+  }
+
+  function applyResolvedArtworkForCurrentTrack(sourceURL, dataURL) {
+    const meta = nowPlaying.lastMeta;
+    if (!meta || !meta.title) return;
+    const expected = meta.artwork || meta.artworkFallback;
+    if (expected && sourceURL === expected) {
+      applyMediaMetadata(meta.title, meta.artist, dataURL);
+    }
+  }
+
+  function startArtworkProbe(url) {
+    if (!url || url.startsWith('data:') || nowPlaying.resolvedArtworks.has(url)) {
+      nowPlaying.artProbe = { url, status: 'ok', startedAt: Date.now() };
+      return;
+    }
+    const startedAt = Date.now();
+    nowPlaying.artProbe = { url, status: 'loading', startedAt };
+    try {
+      const img = new Image();
+      img.onload = () => {
+        if (nowPlaying.artProbe.url !== url) return;
+        nowPlaying.artProbe.status = img.naturalWidth > 0 ? 'ok' : 'error';
+        if (nowPlaying.artProbe.status === 'error' && nowPlaying.resolvedArtworks.has(url)) {
+          applyResolvedArtworkForCurrentTrack(url, nowPlaying.resolvedArtworks.get(url));
+        }
+      };
+      img.onerror = () => {
+        if (nowPlaying.artProbe.url !== url) return;
+        nowPlaying.artProbe.status = 'error';
+        if (nowPlaying.resolvedArtworks.has(url)) {
+          applyResolvedArtworkForCurrentTrack(url, nowPlaying.resolvedArtworks.get(url));
+        }
+      };
+      img.src = url;
+    } catch (_) {
+      nowPlaying.artProbe.status = 'error';
+    }
+  }
+
+  function syncWebMediaSessionMeta(meta) {
+    if (!meta || !meta.title) return;
+    nowPlaying.lastMeta = meta;
+    const primary = meta.artwork || meta.artworkFallback || '';
+    const cachedData = primary ? nowPlaying.resolvedArtworks.get(primary) : '';
+    applyMediaMetadata(meta.title, meta.artist, cachedData || primary);
+    if (primary && !cachedData) startArtworkProbe(primary);
+  }
+
+  // ── Управление MediaSession: блокировка перемотки 15с и синхронизация с Alcove/SMTC ──
   function setupMediaSession() {
     try {
-      if (!window.__dcMediaSessionNeutralized && 'mediaSession' in navigator) {
-        window.__dcMediaSessionNeutralized = true;
-        const dummy = {
-          metadata: null,
-          playbackState: 'none',
-          setActionHandler: (action, handler) => {
-            if (action === 'nexttrack' && typeof handler === 'function') state._scNext = handler;
-            if (action === 'previoustrack' && typeof handler === 'function') state._scPrev = handler;
-          },
-          setPositionState: () => {}
-        };
-        try {
-          Object.defineProperty(navigator, 'mediaSession', {
-            get: () => dummy,
-            set: () => {},
-            configurable: false,
-            enumerable: true
-          });
-        } catch (_) {
-          try {
-            navigator.mediaSession.setActionHandler('seekbackward', null);
-            navigator.mediaSession.setActionHandler('seekforward', null);
-            navigator.mediaSession.setActionHandler('previoustrack', () => state.prev());
-            navigator.mediaSession.setActionHandler('nexttrack', () => state.next());
-          } catch (_) {}
+      if (!('mediaSession' in navigator)) return;
+
+      const invokeAction = (name, fn) => {
+        post('mediaAction', { action: name });
+        try { if (typeof fn === 'function') fn(); } catch (_) {}
+      };
+
+      const callOrigSet = (session, action, handler) => {
+        const fn = nowPlaying.origSetActionHandler;
+        if (typeof fn === 'function') {
+          try { fn.call(session, action, handler); } catch (_) {}
+        }
+      };
+
+      if (!window.__dcMediaSessionPatched) {
+        window.__dcMediaSessionPatched = true;
+
+        if (typeof MediaSession !== 'undefined' && MediaSession.prototype) {
+          const proto = MediaSession.prototype;
+          if (typeof proto.setActionHandler === 'function') {
+            const origSet = proto.setActionHandler;
+            nowPlaying.origSetActionHandler = origSet;
+            const wrappedSet = function (action, handler) {
+              if (action === 'seekbackward' || action === 'seekforward' || action === 'stop') {
+                try { return origSet.call(this, action, null); } catch (_) { return; }
+              }
+              if (action === 'previoustrack') {
+                if (typeof handler === 'function') state._scPrev = handler;
+                return origSet.call(this, 'previoustrack', () => invokeAction('previous', () => state.prev()));
+              }
+              if (action === 'nexttrack') {
+                if (typeof handler === 'function') state._scNext = handler;
+                return origSet.call(this, 'nexttrack', () => invokeAction('next', () => state.next()));
+              }
+              if (action === 'play') {
+                return origSet.call(this, 'play', () => invokeAction('play', () => state.play()));
+              }
+              if (action === 'pause') {
+                return origSet.call(this, 'pause', () => invokeAction('pause', () => state.pause()));
+              }
+              if (action === 'seekto') {
+                return origSet.call(this, 'seekto', details => {
+                  if (details && isFinite(details.seekTime)) {
+                    invokeAction('seekto', () => state.seek(details.seekTime));
+                  }
+                });
+              }
+              return origSet.call(this, action, handler);
+            };
+            try {
+              Object.defineProperty(proto, 'setActionHandler', {
+                value: wrappedSet,
+                configurable: false,
+                writable: false,
+                enumerable: true
+              });
+            } catch (_) {
+              navigator.mediaSession.setActionHandler = wrappedSet;
+            }
+          }
+
+          const origMetaDesc = Object.getOwnPropertyDescriptor(proto, 'metadata');
+          if (origMetaDesc && typeof origMetaDesc.set === 'function' && origMetaDesc.configurable) {
+            try {
+              Object.defineProperty(proto, 'metadata', {
+                get() { return origMetaDesc.get ? origMetaDesc.get.call(this) : null; },
+                set(val) {
+                  if (nowPlaying.applyingMeta) {
+                    origMetaDesc.set.call(this, val);
+                    return;
+                  }
+                  const cleanMeta = nowPlaying.lastMeta;
+                  if (cleanMeta && cleanMeta.title) {
+                    const fallbackArt = Array.isArray(val?.artwork) && val.artwork[0]?.src
+                      ? upgradeArtworkURL(val.artwork[0].src) : '';
+                    const primary = cleanMeta.artwork || cleanMeta.artworkFallback || fallbackArt;
+                    const artSrc = (primary && nowPlaying.resolvedArtworks.get(primary)) || primary;
+                    const artwork = artSrc ? [{ src: artSrc, sizes: '500x500' }] : [];
+                    try {
+                      origMetaDesc.set.call(this, new MediaMetadata({
+                        title: cleanMeta.title,
+                        artist: cleanMeta.artist || 'SoundCloud',
+                        artwork
+                      }));
+                    } catch (_) {
+                      origMetaDesc.set.call(this, val);
+                    }
+                    return;
+                  }
+                  if (val && typeof val === 'object' && Array.isArray(val.artwork) && val.artwork.length) {
+                    try {
+                      const upgraded = val.artwork.map(item => item && item.src
+                        ? { src: upgradeArtworkURL(item.src), sizes: item.sizes || '500x500' }
+                        : item);
+                      origMetaDesc.set.call(this, new MediaMetadata({
+                        title: val.title || '',
+                        artist: val.artist || '',
+                        album: val.album || '',
+                        artwork: upgraded
+                      }));
+                      return;
+                    } catch (_) {}
+                  }
+                  origMetaDesc.set.call(this, val);
+                },
+                configurable: false,
+                enumerable: origMetaDesc.enumerable !== false
+              });
+            } catch (_) {}
+          }
+        } else if (typeof navigator.mediaSession.setActionHandler === 'function') {
+          const origSet = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+          nowPlaying.origSetActionHandler = origSet;
         }
       }
+
+      const session = navigator.mediaSession;
+      callOrigSet(session, 'seekbackward', null);
+      callOrigSet(session, 'seekforward', null);
+      callOrigSet(session, 'stop', null);
+      callOrigSet(session, 'previoustrack', () => invokeAction('previous', () => state.prev()));
+      callOrigSet(session, 'nexttrack', () => invokeAction('next', () => state.next()));
+      callOrigSet(session, 'play', () => invokeAction('play', () => state.play()));
+      callOrigSet(session, 'pause', () => invokeAction('pause', () => state.pause()));
+      callOrigSet(session, 'seekto', details => {
+        if (details && isFinite(details.seekTime)) {
+          invokeAction('seekto', () => state.seek(details.seekTime));
+        }
+      });
     } catch (_) {}
   }
   setupMediaSession();
 
   function maybePostMeta() {
     const meta = readMeta();
-    const key = meta.title + '|' + meta.artist + '|' + meta.artwork + '|' + meta.trackURL;
+    if (meta.artwork) meta.artwork = upgradeArtworkURL(meta.artwork);
+    const key = meta.title + '|' + meta.artist + '|' + meta.artwork + '|' + meta.artworkFallback + '|' + meta.trackURL;
     if (!meta.title || key === nowPlaying.lastMetaKey) return;
     nowPlaying.lastMetaKey = key;
     post('meta', meta);
     setupMediaSession();
+    syncWebMediaSessionMeta(meta);
   }
 
   function hookSingleAudio(a) {
@@ -1568,17 +1927,21 @@
       resumeEqualizer();
       activeMedia = a;
       applyStoredVolumeToMedia(a);
+      nowPlaying.lastPost = 0;
       postState(a);
       maybePostMeta();
+      setTimeout(maybePostMeta, 250);
       setupMediaSession();
     };
-    const onPause = () => { if (!activeMedia || activeMedia === a) postState(a); };
+    const onPause = () => { if (!activeMedia || activeMedia === a) { nowPlaying.lastPost = 0; postState(a); } };
     const onTime = () => { if (!activeMedia || activeMedia === a) postState(a); };
     const onLoaded = () => {
       activeMedia = a;
       applyStoredVolumeToMedia(a);
+      nowPlaying.lastPost = 0;
       postState(a);
       maybePostMeta();
+      setTimeout(maybePostMeta, 250);
     };
     const onEnded = () => postState(a);
     const onVolumeChange = () => {
@@ -1634,9 +1997,10 @@
     const OrigAudio = window.Audio;
     if (OrigAudio) {
       window.Audio = function (...args) {
-        const inst = new OrigAudio(...args);
+        const inst = new OrigAudio();
         try {
           inst.crossOrigin = 'anonymous';
+          if (args.length) inst.src = args[0];
           const eng = window.__diecloude;
           if (eng && typeof eng._onAudioCreated === 'function') eng._onAudioCreated(inst);
         } catch (_) {}
@@ -1784,70 +2148,10 @@
     } catch (_) {}
   }
 
-  function fixModernTopGap() {
-    if (!root.classList.contains('dc-modern')) {
-      try {
-        const hi = document.querySelector('.header__inner');
-        if (hi) {
-          hi.style.removeProperty('padding-bottom');
-          hi.style.removeProperty('padding-top');
-          hi.style.removeProperty('height');
-          hi.style.removeProperty('max-height');
-        }
-        const h = document.querySelector('.header, header[role="banner"]');
-        if (h) {
-          h.style.removeProperty('height');
-          h.style.removeProperty('max-height');
-        }
-        const lc = document.querySelector('.l-container.l-content, #app > .l-container');
-        if (lc) {
-          lc.style.removeProperty('padding-top');
-        }
-        const content = document.getElementById('content');
-        if (content) {
-          content.style.removeProperty('padding-top');
-          content.style.removeProperty('margin-top');
-        }
-        const lNav = document.querySelector('.l-nav');
-        if (lNav) {
-          lNav.style.removeProperty('margin-top');
-        }
-      } catch (_) {}
-      return;
-    }
-    try {
-      const hi = document.querySelector('.header__inner');
-      if (hi) {
-        hi.style.setProperty('padding-bottom', '0px', 'important');
-        hi.style.setProperty('padding-top', '0px', 'important');
-        hi.style.setProperty('height', '46px', 'important');
-        hi.style.setProperty('max-height', '46px', 'important');
-      }
-      const h = document.querySelector('.header, header[role="banner"]');
-      if (h) {
-        h.style.setProperty('height', '46px', 'important');
-        h.style.setProperty('max-height', '46px', 'important');
-      }
-      const lc = document.querySelector('.l-container.l-content, #app > .l-container');
-      if (lc) {
-        lc.style.setProperty('padding-top', '46px', 'important');
-      }
-      const content = document.getElementById('content');
-      if (content) {
-        content.style.setProperty('padding-top', '0px', 'important');
-        content.style.setProperty('margin-top', '0px', 'important');
-      }
-      const lNav = document.querySelector('.l-nav');
-      if (lNav) {
-        lNav.style.setProperty('margin-top', '6px', 'important');
-      }
-    } catch (_) {}
-  }
-
   function refresh(scope = document) {
     if (scope === document) {
       ensurePlayerBar();
-      fixModernTopGap();
+  
     }
     tag(scope);
     removeAds(scope);
@@ -1891,35 +2195,107 @@
   state.set = (key, value) => {
     state.settings[key] = value;
     if (key === 'equalizerEnabled' || key === 'equalizerBands' || key === 'equalizerNormalization') {
-      trackedMedias.forEach(attachEqualizer);
+      trackedMedias.forEach(m => { if (!eq.elements.has(m)) attachEqualizer(m); });
       updateEqualizer();
-      if (state.settings.equalizerEnabled) resumeEqualizer();
+      resumeEqualizer();
     }
     refresh(document);
   };
   state.setAll = values => {
     Object.assign(state.settings, values || {});
     if ('equalizerEnabled' in (values || {}) || 'equalizerBands' in (values || {}) || 'equalizerNormalization' in (values || {})) {
-      trackedMedias.forEach(attachEqualizer);
+      trackedMedias.forEach(m => { if (!eq.elements.has(m)) attachEqualizer(m); });
       updateEqualizer();
-      if (state.settings.equalizerEnabled) resumeEqualizer();
+      resumeEqualizer();
     }
+    if (Object.keys(values || {}).every(k => k.startsWith('equalizer'))) return true;
     if (typeof values?.volume === 'number' || typeof values?.isMuted === 'boolean') {
       persistVolumeLocal(state.settings.volume, state.settings.isMuted);
       trackedMedias.forEach(m => applyStoredVolumeToMedia(m));
       for (const a of audioElements(document)) applyStoredVolumeToMedia(a);
     }
     refresh(document);
+    return true;
   };
   state.refresh = () => refresh(document);
 
-  state.togglePlay = () => {
-    const b = document.querySelector('.playControls__play, button.playControl')
-      || Array.from(document.querySelectorAll('button[aria-label]'))
+  function findPlayControls() {
+    return document.querySelector('.playControls, [data-dc-player]') || document;
+  }
+
+  function findPlayButton() {
+    const scope = findPlayControls();
+    return scope.querySelector('.playControls__play, button.playControl')
+      || Array.from(scope.querySelectorAll('button[aria-label]'))
         .find(el => /play current|pause current|воспроизвед|пауз/i.test(el.getAttribute('aria-label') || ''));
+  }
+
+  function isButtonCurrentlyPlaying(b) {
+    if (!b) return false;
+    if (b.classList.contains('playing')) return true;
+    const label = (b.getAttribute('aria-label') || b.getAttribute('title') || '').toLowerCase();
+    return label.includes('pause') || label.includes('пауз');
+  }
+
+  function triggerSkip(selectors, scHandler, keyName, keyCode) {
+    const scope = findPlayControls();
+    const b = scope.querySelector(selectors);
+    if (b && !b.disabled && !b.classList.contains('disabled')) {
+      try {
+        b.click();
+        setTimeout(maybePostMeta, 180);
+        setTimeout(maybePostMeta, 600);
+        return true;
+      } catch (_) {}
+    }
+    if (typeof scHandler === 'function') {
+      try {
+        scHandler();
+        setTimeout(maybePostMeta, 180);
+        setTimeout(maybePostMeta, 600);
+        return true;
+      } catch (_) {}
+    }
+    try {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: keyName, code: keyName, keyCode, which: keyCode, shiftKey: true, bubbles: true, cancelable: true }));
+      setTimeout(maybePostMeta, 180);
+      setTimeout(maybePostMeta, 600);
+      return true;
+    } catch (_) {}
+    return false;
+  }
+
+  state.play = () => {
+    const a = getActiveMedia();
+    if (a && !a.paused) return true;
+    const b = findPlayButton();
+    if (b && !isButtonCurrentlyPlaying(b)) {
+      b.click();
+      setTimeout(() => { const m = getActiveMedia(); if (m) { nowPlaying.lastPost = 0; postState(m); } }, 60);
+      return true;
+    }
+    if (a && a.paused) { a.play(); return true; }
+    return false;
+  };
+
+  state.pause = () => {
+    const a = getActiveMedia();
+    if (a && a.paused) return true;
+    const b = findPlayButton();
+    if (b && isButtonCurrentlyPlaying(b)) {
+      b.click();
+      setTimeout(() => { const m = getActiveMedia(); if (m) { nowPlaying.lastPost = 0; postState(m); } }, 60);
+      return true;
+    }
+    if (a && !a.paused) { a.pause(); return true; }
+    return false;
+  };
+
+  state.togglePlay = () => {
+    const b = findPlayButton();
     if (b) {
       b.click();
-      setTimeout(() => { const m = getActiveMedia(); if (m) postState(m); }, 60);
+      setTimeout(() => { const m = getActiveMedia(); if (m) { nowPlaying.lastPost = 0; postState(m); } }, 60);
       return true;
     }
     const a = getActiveMedia();
@@ -1930,44 +2306,38 @@
     return false;
   };
 
-  state.next = () => {
-    if (typeof state._scNext === 'function') {
-      try { state._scNext(); } catch (_) {}
-    }
-    const b = document.querySelector('.skipControls__next, button.playControls__next, button[title*="next" i], button[aria-label*="next" i], button[aria-label*="следующ" i]');
-    let ok = false;
-    if (b && !b.disabled) {
-      try { b.click(); ok = true; } catch (_) {}
-      try { b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })); } catch (_) {}
-    }
-    try {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, which: 39, shiftKey: true, bubbles: true, cancelable: true }));
-      ok = true;
-    } catch (_) {}
-    setTimeout(maybePostMeta, 180);
-    return ok;
-  };
+  state.next = () => triggerSkip(
+    '.skipControl__next, .playControls__next, .skipControls__next, button[title*="next" i], button[aria-label*="next" i], button[aria-label*="следующ" i]',
+    state._scNext,
+    'ArrowRight',
+    39
+  );
 
-  state.prev = () => {
-    if (typeof state._scPrev === 'function') {
-      try { state._scPrev(); } catch (_) {}
-    }
-    const b = document.querySelector('.skipControls__previous, button.playControls__previous, button[title*="prev" i], button[aria-label*="previous" i], button[aria-label*="предыдущ" i]');
-    let ok = false;
-    if (b && !b.disabled) {
-      try { b.click(); ok = true; } catch (_) {}
-      try { b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })); } catch (_) {}
-    }
-    try {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37, which: 37, shiftKey: true, bubbles: true, cancelable: true }));
-      ok = true;
-    } catch (_) {}
-    setTimeout(maybePostMeta, 180);
-    return ok;
-  };
+  state.prev = () => triggerSkip(
+    '.skipControl__previous, .playControls__prev, .playControls__previous, .skipControls__previous, button[title*="prev" i], button[aria-label*="previous" i], button[aria-label*="предыдущ" i]',
+    state._scPrev,
+    'ArrowLeft',
+    37
+  );
 
   state.nextTrack = state.next;
   state.prevTrack = state.prev;
+
+  state.setResolvedArtwork = (sourceURL, dataURL) => {
+    rememberResolvedArtwork(sourceURL, dataURL);
+    if (!sourceURL || !dataURL || nowPlaying.artProbe.url !== sourceURL) return;
+    if (nowPlaying.artProbe.status === 'error') {
+      applyResolvedArtworkForCurrentTrack(sourceURL, dataURL);
+      return;
+    }
+    if (nowPlaying.artProbe.status !== 'ok') {
+      setTimeout(() => {
+        if (nowPlaying.artProbe.url === sourceURL && nowPlaying.artProbe.status !== 'ok') {
+          applyResolvedArtworkForCurrentTrack(sourceURL, dataURL);
+        }
+      }, 350);
+    }
+  };
 
   state.seek = seconds => {
     const a = getActiveMedia();
@@ -2047,6 +2417,7 @@
   window.__diecloude = state;
 
   function boot() {
+    root = document.documentElement;
     addStyle();
     const observeTarget = document.body || root;
     state.observer = new MutationObserver(records => {

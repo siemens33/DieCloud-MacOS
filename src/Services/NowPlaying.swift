@@ -1,5 +1,4 @@
 import AppKit
-import MediaPlayer
 import WebKit
 
 /// WKUserContentController держит handler сильно — без weak-прокси
@@ -12,19 +11,92 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// Мост «страница → приложение» и системный Now Playing.
-///
-/// JS-движок темы шлёт состояние плеера через message handler "diecloudeBridge"
-/// (state / meta / volume / escape / playerMissing / playerFound), а команды системного
-/// плеера — медиа-клавиши F7–F9, кнопки наушников, экран блокировки — возвращаются
-/// в страницу кликами по кнопкам SoundCloud.
+private final class CachedArtwork: NSObject {
+    let dataURL: String
+    let identifier: String
+
+    init(dataURL: String, identifier: String) {
+        self.dataURL = dataURL
+        self.identifier = identifier
+    }
+}
+
+/// Лёгкая обёртка над MediaRemote для отслеживания активного системного NowPlaying-клиента.
+/// Учитывает как сам процесс DieCloude, так и дочерний WebKit.GPU (parentApplicationBundleIdentifier).
+private final class MediaRemoteMonitor {
+    typealias RegisterFn = @convention(c) (DispatchQueue) -> Void
+    typealias GetClientFn = @convention(c) (DispatchQueue, @escaping (AnyObject?) -> Void) -> Void
+    typealias GetPIDFn = @convention(c) (AnyObject) -> Int32
+    typealias GetStringFn = @convention(c) (AnyObject) -> NSString?
+
+    private let getClient: GetClientFn?
+    private let getPID: GetPIDFn?
+    private let getBundleID: GetStringFn?
+    private let getParentBundleID: GetStringFn?
+    private var observer: NSObjectProtocol?
+    private let selfPID = ProcessInfo.processInfo.processIdentifier
+    private let selfBundleID = Bundle.main.bundleIdentifier
+
+    private(set) var isSelfActive = false
+
+    init() {
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY) else {
+            getClient = nil
+            getPID = nil
+            getBundleID = nil
+            getParentBundleID = nil
+            return
+        }
+        getClient = dlsym(handle, "MRMediaRemoteGetNowPlayingClient").map { unsafeBitCast($0, to: GetClientFn.self) }
+        getPID = dlsym(handle, "MRNowPlayingClientGetProcessIdentifier").map { unsafeBitCast($0, to: GetPIDFn.self) }
+        getBundleID = dlsym(handle, "MRNowPlayingClientGetBundleIdentifier").map { unsafeBitCast($0, to: GetStringFn.self) }
+        getParentBundleID = dlsym(handle, "MRNowPlayingClientGetParentAppBundleIdentifier").map { unsafeBitCast($0, to: GetStringFn.self) }
+        if let regSym = dlsym(handle, "MRMediaRemoteRegisterForNowPlayingNotifications") {
+            let register = unsafeBitCast(regSym, to: RegisterFn.self)
+            register(DispatchQueue.main)
+        }
+        let notifName = Notification.Name("kMRMediaRemoteNowPlayingApplicationDidChangeNotification")
+        observer = NotificationCenter.default.addObserver(forName: notifName, object: nil, queue: .main) { [weak self] _ in
+            self?.refresh()
+        }
+        refresh()
+    }
+
+    func refresh() {
+        guard let getClient else { return }
+        getClient(DispatchQueue.main) { [weak self] client in
+            guard let self else { return }
+            guard let client else {
+                self.isSelfActive = false
+                return
+            }
+            if let getPID = self.getPID, getPID(client) == self.selfPID {
+                self.isSelfActive = true
+                return
+            }
+            if let selfBundle = self.selfBundleID {
+                let bundle = self.getBundleID?(client) as String?
+                let parent = self.getParentBundleID?(client) as String?
+                self.isSelfActive = (bundle == selfBundle || parent == selfBundle)
+                return
+            }
+            self.isSelfActive = false
+        }
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+}
+
+/// Мост «страница → приложение» (Discord RPC, громкость, статус плеера, Escape и прокси-резерв обложек).
+/// Системный Now Playing, обложка, клавиши и аудио-поток для Alcove публикуются нативно
+/// через `com.apple.WebKit.GPU` и перехваченный `navigator.mediaSession` в theme-engine.js,
+/// чтобы не перехватывать активного клиента MediaRemote у аудио-процесса и не ломать волну в Alcove.
 final class NowPlayingController: NSObject, WKScriptMessageHandler {
-    enum PlayerAction { case togglePlay, next, previous }
     static let bridgeName = "diecloudeBridge"
 
-    /// Выполняется в главном потоке; устанавливается AppDelegate после сборки окна.
-    var performAction: ((PlayerAction) -> Void)?
-    var performSeek: ((Double) -> Void)?
+    var onArtworkReady: ((_ sourceURL: String, _ dataURL: String) -> Void)?
     var onPlayerMissing: (() -> Void)?
     var onPlayerFound: (() -> Void)?
     var onVolumeChanged: ((Double?, Bool?) -> Void)?
@@ -33,15 +105,48 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
     var onPlaybackChanged: ((DiscordRPC.Playback) -> Void)?
     private var discordPlayback = DiscordRPC.Playback()
 
-    private var info: [String: Any] = [:]
     private var artworkTask: URLSessionDataTask?
+    private var artworkSession: URLSession = .shared
     private var artworkURLString = ""
+    private var artworkFallbackURLString = ""
     private var hasState = false
     private var bridgeProxy: WeakScriptMessageHandler?
     private weak var contentController: WKUserContentController?
+    private let mediaMonitor = MediaRemoteMonitor()
+
+    private(set) var lastRemoteCommandUptime: TimeInterval = 0
+
+    var isActiveSystemNowPlayingClient: Bool {
+        hasState && mediaMonitor.isSelfActive
+    }
+
+    func updateProxy(enabled: Bool, port: Int) {
+        if enabled, port > 0 {
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 10
+            config.connectionProxyDictionary = [
+                kCFNetworkProxiesHTTPEnable as String: 1,
+                kCFNetworkProxiesHTTPProxy as String: "127.0.0.1",
+                kCFNetworkProxiesHTTPPort as String: port,
+                kCFNetworkProxiesHTTPSEnable as String: 1,
+                kCFNetworkProxiesHTTPSProxy as String: "127.0.0.1",
+                kCFNetworkProxiesHTTPSPort as String: port
+            ]
+            artworkSession = URLSession(configuration: config)
+        } else {
+            artworkSession = .shared
+        }
+
+        if !artworkURLString.isEmpty {
+            if let cached = Self.artworkCache.object(forKey: artworkURLString as NSString) {
+                onArtworkReady?(artworkURLString, cached.dataURL)
+            } else {
+                loadArtwork(primary: artworkURLString, fallback: artworkFallbackURLString)
+            }
+        }
+    }
 
     func register(on contentController: WKUserContentController) {
-        // Повторная регистрация того же имени крашит WebKit — снимаем старый.
         contentController.removeScriptMessageHandler(forName: Self.bridgeName)
         let proxy = WeakScriptMessageHandler(target: self)
         bridgeProxy = proxy
@@ -58,7 +163,6 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
     }
 
     deinit {
-        disableRemoteCommands()
         unregister()
     }
 
@@ -73,6 +177,8 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
                 let vol = body["volume"] as? Double
                 let muted = body["muted"] as? Bool
                 self.onVolumeChanged?(vol, muted)
+            case "mediaAction":
+                self.lastRemoteCommandUptime = ProcessInfo.processInfo.systemUptime
             case "escape": self.onEscapePressed?()
             case "playerMissing": self.onPlayerMissing?()
             case "playerFound": self.onPlayerFound?()
@@ -93,11 +199,7 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
         discordPlayback.position = position
         discordPlayback.duration = duration
         onPlaybackChanged?(discordPlayback)
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
-        info[MPMediaItemPropertyPlaybackDuration] = duration
-        info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
-        info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
-        publish()
+        mediaMonitor.refresh()
     }
 
     private func handleMeta(_ body: [String: Any]) {
@@ -116,122 +218,92 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
         }
 
         onMetadataChanged?(title, artist)
-        if !title.isEmpty { info[MPMediaItemPropertyTitle] = title }
-        info[MPMediaItemPropertyArtist] = artist.isEmpty ? "SoundCloud" : artist
         let artwork = body["artwork"] as? String ?? ""
+        let artworkFallback = body["artworkFallback"] as? String ?? ""
         discordPlayback.title = title
         discordPlayback.artist = artist
-        discordPlayback.artwork = artwork
+        discordPlayback.artwork = artwork.isEmpty ? artworkFallback : artwork
         discordPlayback.trackURL = body["trackURL"] as? String ?? ""
         onPlaybackChanged?(discordPlayback)
-        if artwork != artworkURLString {
-            artworkURLString = artwork
-            loadArtwork(from: artwork)
+
+        let effectivePrimary = artwork.isEmpty ? artworkFallback : artwork
+        if effectivePrimary != artworkURLString || artworkFallback != artworkFallbackURLString {
+            artworkURLString = effectivePrimary
+            artworkFallbackURLString = artworkFallback
+            loadArtwork(primary: effectivePrimary, fallback: artworkFallback)
         }
-        publish()
-        enforceTrackCommands()
+        mediaMonitor.refresh()
     }
 
-    private func publish() {
-        // Без трека системный плеер показывает пустую карточку — не публикуем.
-        guard (info[MPMediaItemPropertyTitle] as? String)?.isEmpty == false, hasState else { return }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-    }
+    // MARK: - Обложка (резерв с прокси Xray для MediaMetadata)
 
-    private func enforceTrackCommands() {
-        let center = MPRemoteCommandCenter.shared()
-        center.skipForwardCommand.removeTarget(nil)
-        center.skipForwardCommand.isEnabled = false
-        center.skipForwardCommand.preferredIntervals = []
-
-        center.skipBackwardCommand.removeTarget(nil)
-        center.skipBackwardCommand.isEnabled = false
-        center.skipBackwardCommand.preferredIntervals = []
-
-        center.seekForwardCommand.removeTarget(nil)
-        center.seekForwardCommand.isEnabled = false
-
-        center.seekBackwardCommand.removeTarget(nil)
-        center.seekBackwardCommand.isEnabled = false
-
-        center.nextTrackCommand.isEnabled = true
-        center.previousTrackCommand.isEnabled = true
-    }
-
-    // MARK: - Обложка
-
-    private static let artworkCache: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 50
+    private static let artworkCache: NSCache<NSString, CachedArtwork> = {
+        let cache = NSCache<NSString, CachedArtwork>()
+        cache.countLimit = 60
         return cache
     }()
 
-    private func loadArtwork(from urlString: String) {
+    private static func normalizeArtwork(data: Data, identifier: String) -> CachedArtwork? {
+        guard let decoded = NSImage(data: data),
+              let cgImage = decoded.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return nil
+        }
+        let width = max(1, min(cgImage.width, 1024))
+        let height = max(1, min(cgImage.height, 1024))
+
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        rep.size = NSSize(width: width, height: height)
+        guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.9]) else {
+            return nil
+        }
+        let dataURL = "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
+        return CachedArtwork(dataURL: dataURL, identifier: identifier)
+    }
+
+    private func loadArtwork(primary urlString: String, fallback: String) {
         artworkTask?.cancel()
-        guard let url = URL(string: urlString), url.scheme?.hasPrefix("http") == true else {
-            info[MPMediaItemPropertyArtwork] = nil
-            publish()
+        artworkTask = nil
+
+        if urlString.isEmpty || urlString.hasPrefix("data:image/") {
             return
         }
 
-        let cacheKey = urlString as NSString
-        if let cachedImage = Self.artworkCache.object(forKey: cacheKey) {
-            let artwork = MPMediaItemArtwork(boundsSize: cachedImage.size) { _ in cachedImage }
-            self.info[MPMediaItemPropertyArtwork] = artwork
-            self.publish()
+        if let cached = Self.artworkCache.object(forKey: urlString as NSString) {
+            onArtworkReady?(urlString, cached.dataURL)
             return
         }
 
-        info[MPMediaItemPropertyArtwork] = nil
+        fetchArtworkURL(urlString, cacheKey: urlString, fallbackURL: fallback)
+    }
+
+    private func fetchArtworkURL(_ currentURL: String, cacheKey: String, fallbackURL: String) {
+        guard let url = URL(string: currentURL), url.scheme?.hasPrefix("http") == true else {
+            if !fallbackURL.isEmpty && fallbackURL != currentURL {
+                fetchArtworkURL(fallbackURL, cacheKey: cacheKey, fallbackURL: "")
+            }
+            return
+        }
+
         var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        artworkTask = URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
-            guard let data, let image = NSImage(data: data) else { return }
-            Self.artworkCache.setObject(image, forKey: cacheKey)
+        request.timeoutInterval = 10
+        artworkTask = artworkSession.dataTask(with: request) { [weak self] data, response, _ in
+            let okStatus = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
+            if let data, okStatus, let cached = Self.normalizeArtwork(data: data, identifier: cacheKey) {
+                Self.artworkCache.setObject(cached, forKey: cacheKey as NSString)
+                DispatchQueue.main.async {
+                    guard let self, self.artworkURLString == cacheKey else { return }
+                    self.onArtworkReady?(cacheKey, cached.dataURL)
+                }
+                return
+            }
+
             DispatchQueue.main.async {
-                guard let self, self.artworkURLString == urlString else { return }
-                let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                self.info[MPMediaItemPropertyArtwork] = artwork
-                self.publish()
+                guard let self, self.artworkURLString == cacheKey else { return }
+                if !fallbackURL.isEmpty && fallbackURL != currentURL {
+                    self.fetchArtworkURL(fallbackURL, cacheKey: cacheKey, fallbackURL: "")
+                }
             }
         }
         artworkTask?.resume()
-    }
-
-    // MARK: - Команды системы
-
-    private var remoteTargets: [(command: MPRemoteCommand, target: Any)] = []
-
-    func enableRemoteCommands() {
-        // Не копить обработчики при повторном вызове (перезапуск окна / тесты).
-        disableRemoteCommands()
-        enforceTrackCommands()
-        let center = MPRemoteCommandCenter.shared()
-        remoteTargets = [
-            (center.playCommand, center.playCommand.addTarget { [weak self] _ in self?.runAction(.togglePlay); return .success }),
-            (center.pauseCommand, center.pauseCommand.addTarget { [weak self] _ in self?.runAction(.togglePlay); return .success }),
-            (center.togglePlayPauseCommand, center.togglePlayPauseCommand.addTarget { [weak self] _ in self?.runAction(.togglePlay); return .success }),
-            (center.nextTrackCommand, center.nextTrackCommand.addTarget { [weak self] _ in self?.runAction(.next); return .success }),
-            (center.previousTrackCommand, center.previousTrackCommand.addTarget { [weak self] _ in self?.runAction(.previous); return .success }),
-            (center.changePlaybackPositionCommand, center.changePlaybackPositionCommand.addTarget { [weak self] event in
-                guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-                self?.performSeek?(event.positionTime)
-                return .success
-            })
-        ]
-    }
-
-    func disableRemoteCommands() {
-        guard !remoteTargets.isEmpty else { return }
-        for (command, target) in remoteTargets {
-            command.removeTarget(target)
-        }
-        remoteTargets.removeAll()
-    }
-
-    private func runAction(_ action: PlayerAction) {
-        DispatchQueue.main.async { [weak self] in
-            self?.performAction?(action)
-        }
     }
 }

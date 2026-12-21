@@ -48,8 +48,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $tag = if ($env:GITHUB_REF -like "refs/tags/*") { $env:GITHUB_REF_NAME } else { "v5.0.1" }
+          $plist = Get-Content Info.plist -Raw
+          if ($plist -match '<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>') {
+            $fallbackTag = "v$($Matches[1])"
+          } else {
+            $fallbackTag = "v5.0.2"
+          }
+          $tag = if ($env:GITHUB_REF -like "refs/tags/*") { $env:GITHUB_REF_NAME } else { $fallbackTag }
           $files = @("release-win\DieCloud.exe", "release-win\DieCloud-Windows-Portable.zip")
           if (Test-Path release-win\DieCloud-Setup.exe) { $files += "release-win\DieCloud-Setup.exe" }
           if (Test-Path release-win\xray.exe) { $files += "release-win\xray.exe" }
+
+          # Wait up to 3 minutes for macOS release job to create the release if running in parallel
+          $ready = $false
+          for ($i = 0; $i -lt 36; $i++) {
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+            Start-Sleep -Seconds 5
+          }
+          if (-not $ready) {
+            gh release create $tag --title "DieCloud $($tag.TrimStart('v')) (Global Release)" --notes-file RELEASE_NOTES.md --latest
+          }
           gh release upload $tag $files --clobber

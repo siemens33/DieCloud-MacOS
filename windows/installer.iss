@@ -1,5 +1,5 @@
 #define MyAppName "DieCloud"
-#define MyAppVersion "5.0.1"
+#define MyAppVersion "5.0.2"
 #define MyAppPublisher "siemens"
 #define MyAppURL "https://github.com/siemens33/DieCloud-MacOS"
 #define MyAppExeName "DieCloud.exe"
@@ -36,6 +36,7 @@ Source: "build\xray.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoe
 Source: "resources\theme-engine.js"; DestDir: "{app}\resources"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "resources\adblock-rules.json"; DestDir: "{app}\resources"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "resources\DieCloudIcon.ico"; DestDir: "{app}\resources"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "resources\DieCloudeIcon.png"; DestDir: "{app}\resources"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

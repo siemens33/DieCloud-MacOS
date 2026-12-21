@@ -14,6 +14,7 @@ public partial class VpnWindow : Window
 {
     private readonly SettingsState _settings;
     private readonly XrayService _xrayService;
+    public bool AllowClose { get; set; }
     public event Action<bool, string>? OnProxyStateChanged;
 
     public VpnWindow(SettingsState settings, XrayService xrayService)
@@ -32,6 +33,17 @@ public partial class VpnWindow : Window
                 e.Handled = true;
             }
         };
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (!AllowClose)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+        base.OnClosing(e);
     }
 
     private void VpnWindow_Loaded(object sender, RoutedEventArgs e)

@@ -37,7 +37,8 @@ public static class Program
             {
                 LogCrash(e.Exception.ToString());
                 e.Handled = true;
-                MessageBox.Show("Ошибка запуска:\n" + e.Exception.Message, "DieCloud Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                var detail = e.Exception.InnerException?.Message ?? e.Exception.Message;
+                MessageBox.Show("Ошибка запуска:\n" + detail, "DieCloud Error", MessageBoxButton.OK, MessageBoxImage.Error);
             };
             app.InitializeComponent();
             app.Run();
@@ -45,7 +46,8 @@ public static class Program
         catch (Exception ex)
         {
             LogCrash(ex.ToString());
-            MessageBox.Show("Критическая ошибка запуска:\n" + ex.Message, "DieCloud Fatal Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            var detail = ex.InnerException?.Message ?? ex.Message;
+            MessageBox.Show("Критическая ошибка запуска:\n" + detail, "DieCloud Fatal Error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -56,9 +58,11 @@ public static class Program
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DieCloud");
             Directory.CreateDirectory(dir);
             File.AppendAllText(Path.Combine(dir, "crash.log"), $"[{DateTime.UtcNow:u}] {msg}\n\n");
-            File.AppendAllText("crash.log", $"[{DateTime.UtcNow:u}] {msg}\n\n");
         }
-        catch { }
+        catch
+        {
+            try { File.AppendAllText("crash.log", $"[{DateTime.UtcNow:u}] {msg}\n\n"); } catch { }
+        }
     }
 
     private const int SW_RESTORE = 9;

@@ -1303,7 +1303,13 @@
   const nowPlaying = {
     cleanup: [],
     lastMetaKey: '',
+    lastMeta: null,
     lastPost: 0,
+    lastPlaying: null,
+    applyingMeta: false,
+    resolvedArtworks: new Map(),
+    artProbe: { url: '', status: 'idle', startedAt: 0 },
+    origSetActionHandler: null,
     missingReported: false,
     missingCheckPending: false,
     missingTimer: 0
@@ -1445,16 +1451,58 @@
     return activeMedia || audioElements(document)[0] || Array.from(trackedMedias)[0] || null;
   }
 
+  function syncWebMediaSessionState(playing, position, duration, playbackRate) {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+      if (typeof navigator.mediaSession.setPositionState === 'function' && isFinite(duration) && duration > 0) {
+        const safePos = Math.max(0, Math.min(isFinite(position) ? position : 0, duration));
+        const rate = playing && isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 0;
+        navigator.mediaSession.setPositionState({ duration, playbackRate: rate, position: safePos });
+      }
+    } catch (_) {}
+  }
+
   function postState(a) {
     if (!a) return;
+    const playing = !a.paused && !a.ended;
     const now = performance.now();
-    if (now - nowPlaying.lastPost < 900 && !a.paused) return;
+    if (now - nowPlaying.lastPost < 900 && !a.paused && nowPlaying.lastPlaying === playing) return;
     nowPlaying.lastPost = now;
-    post('state', {
-      playing: !a.paused && !a.ended,
-      position: a.currentTime || 0,
-      duration: isFinite(a.duration) ? a.duration : 0
-    });
+    nowPlaying.lastPlaying = playing;
+    const position = a.currentTime || 0;
+    const duration = isFinite(a.duration) ? a.duration : 0;
+    syncWebMediaSessionState(playing, position, duration, a.playbackRate || 1);
+    post('state', { playing, position, duration });
+    maybePostMeta();
+  }
+
+  function extractArtUrl(el) {
+    if (!el) return '';
+    if (el.tagName === 'IMG') {
+      const s = el.currentSrc || el.src || '';
+      return s && !s.startsWith('data:image/gif') ? s : '';
+    }
+    const sources = [];
+    if (el.style && el.style.backgroundImage) sources.push(el.style.backgroundImage);
+    const attrStyle = el.getAttribute && el.getAttribute('style');
+    if (attrStyle) sources.push(attrStyle);
+    try {
+      const comp = window.getComputedStyle(el).backgroundImage;
+      if (comp && comp !== 'none') sources.push(comp);
+    } catch (_) {}
+    for (const raw of sources) {
+      const m = String(raw).match(/url\(["']?([^"')]+)["']?\)/i);
+      if (m && m[1] && m[1] !== 'none' && !m[1].startsWith('data:image/gif')) {
+        return m[1];
+      }
+    }
+    const img = el.querySelector && el.querySelector('img');
+    if (img) {
+      const s = img.currentSrc || img.src || '';
+      if (s && !s.startsWith('data:image/gif')) return s;
+    }
+    return '';
   }
 
   function readMeta() {
@@ -1490,14 +1538,25 @@
     }
     const artist = clean(rawArtist);
 
-    const artEl = document.querySelector('.playbackSoundBadge__avatar .image__full, .playbackSoundBadge__avatar .sc-artwork, .playbackSoundBadge__avatar');
-    let artwork = '';
-    if (artEl) {
-      const styleBg = (artEl.getAttribute('style') || '').match(/url\(["']?([^"')]+)/i);
-      const img = artEl.matches('img') ? artEl : artEl.querySelector('img');
-      artwork = styleBg?.[1] || img?.src || '';
-      if (artwork) artwork = artwork.replace(/t\d+x\d+/, 't500x500');
+    const artSelectors = [
+      '.playbackSoundBadge__avatar .image__full',
+      '.playbackSoundBadge__avatar .sc-artwork',
+      '.playbackSoundBadge__avatar [style*="background"]',
+      '.playbackSoundBadge__avatar img',
+      '.playbackSoundBadge__avatar',
+      '.listenArtworkWrapper .sc-artwork',
+      '.listenArtworkWrapper img'
+    ];
+    let artworkFallback = '';
+    for (const sel of artSelectors) {
+      const el = document.querySelector(sel);
+      const found = extractArtUrl(el);
+      if (found) {
+        artworkFallback = found;
+        break;
+      }
     }
+    const artwork = artworkFallback ? artworkFallback.replace(/t\d+x\d+/, 't500x500') : '';
 
     let trackURL = '';
     try {
@@ -1508,50 +1567,233 @@
             !url.username && !url.password) trackURL = url.href;
       }
     } catch (_) {}
-    return { title, artist, artwork, trackURL };
+    return { title, artist, artwork, artworkFallback, trackURL };
   }
 
-  // ── Нейтрализация MediaSession (блокировка перемотки 15с в WebKit / Windows) ──
+  function upgradeArtworkURL(url) {
+    if (!url || typeof url !== 'string' || url.startsWith('data:')) return url || '';
+    return url
+      .replace(/t\d+x\d+/, 't500x500')
+      .replace(/-large(?=\.[a-z0-9]+(?:[?#]|$))/i, '-t500x500');
+  }
+
+  function applyMediaMetadata(title, artist, artSrc) {
+    if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined' || !title) return;
+    const artwork = artSrc ? [{ src: artSrc, sizes: '500x500' }] : [];
+    nowPlaying.applyingMeta = true;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title,
+        artist: artist || 'SoundCloud',
+        artwork
+      });
+    } catch (_) {
+    } finally {
+      nowPlaying.applyingMeta = false;
+    }
+  }
+
+  function rememberResolvedArtwork(sourceURL, dataURL) {
+    if (!sourceURL || !dataURL) return;
+    if (nowPlaying.resolvedArtworks.size >= 60 && !nowPlaying.resolvedArtworks.has(sourceURL)) {
+      const oldestKey = nowPlaying.resolvedArtworks.keys().next().value;
+      if (oldestKey !== undefined) nowPlaying.resolvedArtworks.delete(oldestKey);
+    }
+    nowPlaying.resolvedArtworks.set(sourceURL, dataURL);
+  }
+
+  function applyResolvedArtworkForCurrentTrack(sourceURL, dataURL) {
+    const meta = nowPlaying.lastMeta;
+    if (!meta || !meta.title) return;
+    const expected = meta.artwork || meta.artworkFallback;
+    if (expected && sourceURL === expected) {
+      applyMediaMetadata(meta.title, meta.artist, dataURL);
+    }
+  }
+
+  function startArtworkProbe(url) {
+    if (!url || url.startsWith('data:') || nowPlaying.resolvedArtworks.has(url)) {
+      nowPlaying.artProbe = { url, status: 'ok', startedAt: Date.now() };
+      return;
+    }
+    const startedAt = Date.now();
+    nowPlaying.artProbe = { url, status: 'loading', startedAt };
+    try {
+      const img = new Image();
+      img.onload = () => {
+        if (nowPlaying.artProbe.url !== url) return;
+        nowPlaying.artProbe.status = img.naturalWidth > 0 ? 'ok' : 'error';
+        if (nowPlaying.artProbe.status === 'error' && nowPlaying.resolvedArtworks.has(url)) {
+          applyResolvedArtworkForCurrentTrack(url, nowPlaying.resolvedArtworks.get(url));
+        }
+      };
+      img.onerror = () => {
+        if (nowPlaying.artProbe.url !== url) return;
+        nowPlaying.artProbe.status = 'error';
+        if (nowPlaying.resolvedArtworks.has(url)) {
+          applyResolvedArtworkForCurrentTrack(url, nowPlaying.resolvedArtworks.get(url));
+        }
+      };
+      img.src = url;
+    } catch (_) {
+      nowPlaying.artProbe.status = 'error';
+    }
+  }
+
+  function syncWebMediaSessionMeta(meta) {
+    if (!meta || !meta.title) return;
+    nowPlaying.lastMeta = meta;
+    const primary = meta.artwork || meta.artworkFallback || '';
+    const cachedData = primary ? nowPlaying.resolvedArtworks.get(primary) : '';
+    applyMediaMetadata(meta.title, meta.artist, cachedData || primary);
+    if (primary && !cachedData) startArtworkProbe(primary);
+  }
+
+  // ── Управление MediaSession: блокировка перемотки 15с и синхронизация с Alcove/SMTC ──
   function setupMediaSession() {
     try {
-      if (!window.__dcMediaSessionNeutralized && 'mediaSession' in navigator) {
-        window.__dcMediaSessionNeutralized = true;
-        const dummy = {
-          metadata: null,
-          playbackState: 'none',
-          setActionHandler: (action, handler) => {
-            if (action === 'nexttrack' && typeof handler === 'function') state._scNext = handler;
-            if (action === 'previoustrack' && typeof handler === 'function') state._scPrev = handler;
-          },
-          setPositionState: () => {}
-        };
-        try {
-          Object.defineProperty(navigator, 'mediaSession', {
-            get: () => dummy,
-            set: () => {},
-            configurable: false,
-            enumerable: true
-          });
-        } catch (_) {
-          try {
-            navigator.mediaSession.setActionHandler('seekbackward', null);
-            navigator.mediaSession.setActionHandler('seekforward', null);
-            navigator.mediaSession.setActionHandler('previoustrack', () => state.prev());
-            navigator.mediaSession.setActionHandler('nexttrack', () => state.next());
-          } catch (_) {}
+      if (!('mediaSession' in navigator)) return;
+
+      const invokeAction = (name, fn) => {
+        post('mediaAction', { action: name });
+        try { if (typeof fn === 'function') fn(); } catch (_) {}
+      };
+
+      const callOrigSet = (session, action, handler) => {
+        const fn = nowPlaying.origSetActionHandler;
+        if (typeof fn === 'function') {
+          try { fn.call(session, action, handler); } catch (_) {}
+        }
+      };
+
+      if (!window.__dcMediaSessionPatched) {
+        window.__dcMediaSessionPatched = true;
+
+        if (typeof MediaSession !== 'undefined' && MediaSession.prototype) {
+          const proto = MediaSession.prototype;
+          if (typeof proto.setActionHandler === 'function') {
+            const origSet = proto.setActionHandler;
+            nowPlaying.origSetActionHandler = origSet;
+            const wrappedSet = function (action, handler) {
+              if (action === 'seekbackward' || action === 'seekforward' || action === 'stop') {
+                try { return origSet.call(this, action, null); } catch (_) { return; }
+              }
+              if (action === 'previoustrack') {
+                if (typeof handler === 'function') state._scPrev = handler;
+                return origSet.call(this, 'previoustrack', () => invokeAction('previous', () => state.prev()));
+              }
+              if (action === 'nexttrack') {
+                if (typeof handler === 'function') state._scNext = handler;
+                return origSet.call(this, 'nexttrack', () => invokeAction('next', () => state.next()));
+              }
+              if (action === 'play') {
+                return origSet.call(this, 'play', () => invokeAction('play', () => state.play()));
+              }
+              if (action === 'pause') {
+                return origSet.call(this, 'pause', () => invokeAction('pause', () => state.pause()));
+              }
+              if (action === 'seekto') {
+                return origSet.call(this, 'seekto', details => {
+                  if (details && isFinite(details.seekTime)) {
+                    invokeAction('seekto', () => state.seek(details.seekTime));
+                  }
+                });
+              }
+              return origSet.call(this, action, handler);
+            };
+            try {
+              Object.defineProperty(proto, 'setActionHandler', {
+                value: wrappedSet,
+                configurable: false,
+                writable: false,
+                enumerable: true
+              });
+            } catch (_) {
+              navigator.mediaSession.setActionHandler = wrappedSet;
+            }
+          }
+
+          const origMetaDesc = Object.getOwnPropertyDescriptor(proto, 'metadata');
+          if (origMetaDesc && typeof origMetaDesc.set === 'function' && origMetaDesc.configurable) {
+            try {
+              Object.defineProperty(proto, 'metadata', {
+                get() { return origMetaDesc.get ? origMetaDesc.get.call(this) : null; },
+                set(val) {
+                  if (nowPlaying.applyingMeta) {
+                    origMetaDesc.set.call(this, val);
+                    return;
+                  }
+                  const cleanMeta = nowPlaying.lastMeta;
+                  if (cleanMeta && cleanMeta.title) {
+                    const fallbackArt = Array.isArray(val?.artwork) && val.artwork[0]?.src
+                      ? upgradeArtworkURL(val.artwork[0].src) : '';
+                    const primary = cleanMeta.artwork || cleanMeta.artworkFallback || fallbackArt;
+                    const artSrc = (primary && nowPlaying.resolvedArtworks.get(primary)) || primary;
+                    const artwork = artSrc ? [{ src: artSrc, sizes: '500x500' }] : [];
+                    try {
+                      origMetaDesc.set.call(this, new MediaMetadata({
+                        title: cleanMeta.title,
+                        artist: cleanMeta.artist || 'SoundCloud',
+                        artwork
+                      }));
+                    } catch (_) {
+                      origMetaDesc.set.call(this, val);
+                    }
+                    return;
+                  }
+                  if (val && typeof val === 'object' && Array.isArray(val.artwork) && val.artwork.length) {
+                    try {
+                      const upgraded = val.artwork.map(item => item && item.src
+                        ? { src: upgradeArtworkURL(item.src), sizes: item.sizes || '500x500' }
+                        : item);
+                      origMetaDesc.set.call(this, new MediaMetadata({
+                        title: val.title || '',
+                        artist: val.artist || '',
+                        album: val.album || '',
+                        artwork: upgraded
+                      }));
+                      return;
+                    } catch (_) {}
+                  }
+                  origMetaDesc.set.call(this, val);
+                },
+                configurable: false,
+                enumerable: origMetaDesc.enumerable !== false
+              });
+            } catch (_) {}
+          }
+        } else if (typeof navigator.mediaSession.setActionHandler === 'function') {
+          const origSet = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+          nowPlaying.origSetActionHandler = origSet;
         }
       }
+
+      const session = navigator.mediaSession;
+      callOrigSet(session, 'seekbackward', null);
+      callOrigSet(session, 'seekforward', null);
+      callOrigSet(session, 'stop', null);
+      callOrigSet(session, 'previoustrack', () => invokeAction('previous', () => state.prev()));
+      callOrigSet(session, 'nexttrack', () => invokeAction('next', () => state.next()));
+      callOrigSet(session, 'play', () => invokeAction('play', () => state.play()));
+      callOrigSet(session, 'pause', () => invokeAction('pause', () => state.pause()));
+      callOrigSet(session, 'seekto', details => {
+        if (details && isFinite(details.seekTime)) {
+          invokeAction('seekto', () => state.seek(details.seekTime));
+        }
+      });
     } catch (_) {}
   }
   setupMediaSession();
 
   function maybePostMeta() {
     const meta = readMeta();
-    const key = meta.title + '|' + meta.artist + '|' + meta.artwork + '|' + meta.trackURL;
+    if (meta.artwork) meta.artwork = upgradeArtworkURL(meta.artwork);
+    const key = meta.title + '|' + meta.artist + '|' + meta.artwork + '|' + meta.artworkFallback + '|' + meta.trackURL;
     if (!meta.title || key === nowPlaying.lastMetaKey) return;
     nowPlaying.lastMetaKey = key;
     post('meta', meta);
     setupMediaSession();
+    syncWebMediaSessionMeta(meta);
   }
 
   function hookSingleAudio(a) {
@@ -1568,17 +1810,21 @@
       resumeEqualizer();
       activeMedia = a;
       applyStoredVolumeToMedia(a);
+      nowPlaying.lastPost = 0;
       postState(a);
       maybePostMeta();
+      setTimeout(maybePostMeta, 250);
       setupMediaSession();
     };
-    const onPause = () => { if (!activeMedia || activeMedia === a) postState(a); };
+    const onPause = () => { if (!activeMedia || activeMedia === a) { nowPlaying.lastPost = 0; postState(a); } };
     const onTime = () => { if (!activeMedia || activeMedia === a) postState(a); };
     const onLoaded = () => {
       activeMedia = a;
       applyStoredVolumeToMedia(a);
+      nowPlaying.lastPost = 0;
       postState(a);
       maybePostMeta();
+      setTimeout(maybePostMeta, 250);
     };
     const onEnded = () => postState(a);
     const onVolumeChange = () => {
@@ -1913,13 +2159,83 @@
   };
   state.refresh = () => refresh(document);
 
-  state.togglePlay = () => {
-    const b = document.querySelector('.playControls__play, button.playControl')
-      || Array.from(document.querySelectorAll('button[aria-label]'))
+  function findPlayControls() {
+    return document.querySelector('.playControls, [data-dc-player]') || document;
+  }
+
+  function findPlayButton() {
+    const scope = findPlayControls();
+    return scope.querySelector('.playControls__play, button.playControl')
+      || Array.from(scope.querySelectorAll('button[aria-label]'))
         .find(el => /play current|pause current|воспроизвед|пауз/i.test(el.getAttribute('aria-label') || ''));
+  }
+
+  function isButtonCurrentlyPlaying(b) {
+    if (!b) return false;
+    if (b.classList.contains('playing')) return true;
+    const label = (b.getAttribute('aria-label') || b.getAttribute('title') || '').toLowerCase();
+    return label.includes('pause') || label.includes('пауз');
+  }
+
+  function triggerSkip(selectors, scHandler, keyName, keyCode) {
+    const scope = findPlayControls();
+    const b = scope.querySelector(selectors);
+    if (b && !b.disabled && !b.classList.contains('disabled')) {
+      try {
+        b.click();
+        setTimeout(maybePostMeta, 180);
+        setTimeout(maybePostMeta, 600);
+        return true;
+      } catch (_) {}
+    }
+    if (typeof scHandler === 'function') {
+      try {
+        scHandler();
+        setTimeout(maybePostMeta, 180);
+        setTimeout(maybePostMeta, 600);
+        return true;
+      } catch (_) {}
+    }
+    try {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: keyName, code: keyName, keyCode, which: keyCode, shiftKey: true, bubbles: true, cancelable: true }));
+      setTimeout(maybePostMeta, 180);
+      setTimeout(maybePostMeta, 600);
+      return true;
+    } catch (_) {}
+    return false;
+  }
+
+  state.play = () => {
+    const a = getActiveMedia();
+    if (a && !a.paused) return true;
+    const b = findPlayButton();
+    if (b && !isButtonCurrentlyPlaying(b)) {
+      b.click();
+      setTimeout(() => { const m = getActiveMedia(); if (m) { nowPlaying.lastPost = 0; postState(m); } }, 60);
+      return true;
+    }
+    if (a && a.paused) { a.play(); return true; }
+    return false;
+  };
+
+  state.pause = () => {
+    const a = getActiveMedia();
+    if (a && a.paused) return true;
+    const b = findPlayButton();
+    if (b && isButtonCurrentlyPlaying(b)) {
+      b.click();
+      setTimeout(() => { const m = getActiveMedia(); if (m) { nowPlaying.lastPost = 0; postState(m); } }, 60);
+      return true;
+    }
+    if (a && !a.paused) { a.pause(); return true; }
+    return false;
+  };
+
+  state.togglePlay = () => {
+    const b = findPlayButton();
     if (b) {
       b.click();
-      setTimeout(() => { const m = getActiveMedia(); if (m) postState(m); }, 60);
+      setTimeout(() => { const m = getActiveMedia(); if (m) { nowPlaying.lastPost = 0; postState(m); } }, 60);
       return true;
     }
     const a = getActiveMedia();
@@ -1930,44 +2246,38 @@
     return false;
   };
 
-  state.next = () => {
-    if (typeof state._scNext === 'function') {
-      try { state._scNext(); } catch (_) {}
-    }
-    const b = document.querySelector('.skipControls__next, button.playControls__next, button[title*="next" i], button[aria-label*="next" i], button[aria-label*="следующ" i]');
-    let ok = false;
-    if (b && !b.disabled) {
-      try { b.click(); ok = true; } catch (_) {}
-      try { b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })); } catch (_) {}
-    }
-    try {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, which: 39, shiftKey: true, bubbles: true, cancelable: true }));
-      ok = true;
-    } catch (_) {}
-    setTimeout(maybePostMeta, 180);
-    return ok;
-  };
+  state.next = () => triggerSkip(
+    '.skipControl__next, .playControls__next, .skipControls__next, button[title*="next" i], button[aria-label*="next" i], button[aria-label*="следующ" i]',
+    state._scNext,
+    'ArrowRight',
+    39
+  );
 
-  state.prev = () => {
-    if (typeof state._scPrev === 'function') {
-      try { state._scPrev(); } catch (_) {}
-    }
-    const b = document.querySelector('.skipControls__previous, button.playControls__previous, button[title*="prev" i], button[aria-label*="previous" i], button[aria-label*="предыдущ" i]');
-    let ok = false;
-    if (b && !b.disabled) {
-      try { b.click(); ok = true; } catch (_) {}
-      try { b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })); } catch (_) {}
-    }
-    try {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37, which: 37, shiftKey: true, bubbles: true, cancelable: true }));
-      ok = true;
-    } catch (_) {}
-    setTimeout(maybePostMeta, 180);
-    return ok;
-  };
+  state.prev = () => triggerSkip(
+    '.skipControl__previous, .playControls__prev, .playControls__previous, .skipControls__previous, button[title*="prev" i], button[aria-label*="previous" i], button[aria-label*="предыдущ" i]',
+    state._scPrev,
+    'ArrowLeft',
+    37
+  );
 
   state.nextTrack = state.next;
   state.prevTrack = state.prev;
+
+  state.setResolvedArtwork = (sourceURL, dataURL) => {
+    rememberResolvedArtwork(sourceURL, dataURL);
+    if (!sourceURL || !dataURL || nowPlaying.artProbe.url !== sourceURL) return;
+    if (nowPlaying.artProbe.status === 'error') {
+      applyResolvedArtworkForCurrentTrack(sourceURL, dataURL);
+      return;
+    }
+    if (nowPlaying.artProbe.status !== 'ok') {
+      setTimeout(() => {
+        if (nowPlaying.artProbe.url === sourceURL && nowPlaying.artProbe.status !== 'ok') {
+          applyResolvedArtworkForCurrentTrack(sourceURL, dataURL);
+        }
+      }, 350);
+    }
+  };
 
   state.seek = seconds => {
     const a = getActiveMedia();

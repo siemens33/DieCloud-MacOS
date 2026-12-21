@@ -64,8 +64,9 @@ final class SettingsState {
     func syncEqualizerControls() {
         for slider in equalizerSliders where equalizerBands.indices.contains(slider.tag) {
             slider.doubleValue = equalizerBands[slider.tag]
+            slider.toolTip = String(format: "%d Гц · %+.1f дБ", Self.equalizerFrequencies[slider.tag], slider.doubleValue)
         }
-        let index = Self.equalizerPresetKeys.firstIndex { Self.equalizerPresets[$0] == equalizerBands } ?? Self.equalizerPresetKeys.count - 1
+        let index = Self.equalizerPresetKeys.firstIndex { Self.equalizerPresets[$0] == equalizerBands } ?? Self.equalizerPresetKeys.count
         equalizerPresetControl?.selectItem(at: index)
     }
 
@@ -86,7 +87,7 @@ final class SettingsState {
 
     init() {
         let initial: [(key: String, jsKey: String, title: String, tooltip: String, defaultValue: Bool)] = [
-            (DefaultsKey.modernDesign, "modernDesign", "Минималистичный интерфейс DieCloude",
+            (DefaultsKey.modernDesign, "modernDesign", "Минималистичный интерфейс",
              "Тёмный матовый плеер, стеклянная шапка и чистые карточки", true),
             (DefaultsKey.theme, "theme", "Белый фирменный акцент",
              "Кнопки и акценты — белый вместо оранжевого", true),
@@ -94,7 +95,7 @@ final class SettingsState {
              "Скругляет только обложки треков, альбомов и плейлистов", true),
             (DefaultsKey.artworkHover, "artworkHover", "Мягкий эффект при наведении",
              "Слегка подсвечивает только обложку, не двигая карточку", true),
-            (DefaultsKey.focus, "focus", "Режим фокуса — скрыть рекомендации",
+            (DefaultsKey.focus, "focus", "Режим фокуса",
              "Убирает сайдбар, комментарии и промо", false),
             (DefaultsKey.adBlock, "adBlock", "Режим без рекламы",
              "Блокирует рекламные запросы, промо-треки и аудиопрероллы", true),
@@ -183,7 +184,7 @@ final class SettingsState {
 
     /// Сброс дизайн-настроек (не трогает focus, adBlock и громкость).
     func resetDesign() {
-        for index in flags.indices where flags[index].jsKey != "focus" && flags[index].jsKey != "adBlock" {
+        for index in flags.indices where ["modernDesign", "theme", "roundedCards", "artworkHover"].contains(flags[index].jsKey) {
             let defVal = flags[index].defaultValue
             flags[index].value = defVal
             UserDefaults.standard.set(defVal, forKey: flags[index].key)

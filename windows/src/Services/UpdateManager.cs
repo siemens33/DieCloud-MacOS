@@ -9,9 +9,15 @@ namespace DieCloud.Services;
 
 public sealed class UpdateManager
 {
-    private const string CurrentVersion = "5.0.0";
+    private static readonly string CurrentVersion = GetAppVersion();
     private const string ReleasesApiUrl = "https://api.github.com/repos/siemens33/DieCloud-MacOS/releases?per_page=10";
     private static readonly HttpClient HttpClient = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    private static string GetAppVersion()
+    {
+        var v = typeof(UpdateManager).Assembly.GetName().Version;
+        return v != null ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "5.0.2";
+    }
 
     static UpdateManager()
     {

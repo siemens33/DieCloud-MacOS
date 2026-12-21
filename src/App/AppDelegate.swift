@@ -12,7 +12,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var sidePanelTrailing: NSLayoutConstraint!
     private var observations: [NSKeyValueObservation] = []
     private var keyEventMonitor: Any?
-    private var globalMediaMonitor: Any?
     private var adBlockRuleList: WKContentRuleList?
     private var vpnController: VPNWindowController?
     private let updateManager = UpdateManager()
@@ -52,16 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     private func wireNowPlaying() {
-        nowPlaying.performAction = { [weak self] action in
-            guard let self else { return }
-            switch action {
-            case .togglePlay: self.runPlayerScript(PlayerScripts.togglePlay)
-            case .next: self.runPlayerScript(PlayerScripts.nextTrack)
-            case .previous: self.runPlayerScript(PlayerScripts.previousTrack)
-            }
-        }
-        nowPlaying.performSeek = { [weak self] position in
-            self?.runPlayerScript(PlayerScripts.seekTo(position))
+        nowPlaying.onArtworkReady = { [weak self] sourceURL, dataURL in
+            guard let self,
+                  let json = try? JSONSerialization.data(withJSONObject: [sourceURL, dataURL]),
+                  let payload = String(data: json, encoding: .utf8) else { return }
+            self.webView?.evaluateJavaScript("window.__diecloude?.setResolvedArtwork(...\(payload))", completionHandler: nil)
         }
         nowPlaying.onPlayerMissing = { [weak self] in self?.setEngineStatus(found: false) }
         nowPlaying.onPlayerFound = { [weak self] in self?.setEngineStatus(found: true) }
@@ -77,7 +71,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
         discordRPC.setClientID(settings.discordClientID)
         discordRPC.setEnabled(settings.value(for: "discordRPC") == true)
-        nowPlaying.enableRemoteCommands()
     }
 
     private func migrateLegacyDefaultsIfNeeded() {
@@ -101,7 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // MARK: - Мониторы клавиш (Esc, F7/F8/F9 и аппаратные мультимедиа-клавиши)
 
     private func installKeyboardMonitor() {
-        // 1. Локальный монитор: Esc закрывает настройки, F7/F8/F9 управляют плеером
+        // Локальный монитор: Esc закрывает настройки, F7/F8/F9 и медиа-события управляют плеером.
+        // Фоновые аппаратные медиа-клавиши, наушники, Пункт управления и Alcove обрабатываются
+        // нативно через MPRemoteCommandCenter (без дублирующего global monitor и двойных нажатий).
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .systemDefined]) { [weak self] event in
             guard let self else { return event }
 
@@ -141,11 +136,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
             return event
         }
-
-        // 2. Глобальный монитор для медиа-клавиш клавиатуры (работает даже когда приложение свёрнуто или в фоне)
-        globalMediaMonitor = NSEvent.addGlobalMonitorForEvents(matching: .systemDefined) { [weak self] event in
-            _ = self?.handleSystemMediaKeyEvent(event)
-        }
     }
 
     @discardableResult
@@ -158,20 +148,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         guard keyState else { return false }
 
+        let action: (() -> Void)?
         // NX_KEYTYPE_PLAY = 16, NX_KEYTYPE_NEXT = 17, NX_KEYTYPE_PREVIOUS = 18, NX_KEYTYPE_FAST = 19, NX_KEYTYPE_REWIND = 20
         switch keyCode {
-        case 16: // Play / Pause
-            playerTogglePlay(nil)
-            return true
-        case 17, 19: // Next
-            playerNextTrack(nil)
-            return true
-        case 18, 20: // Previous
-            playerPreviousTrack(nil)
-            return true
-        default:
-            return false
+        case 16: action = { [weak self] in self?.playerTogglePlay(nil) }
+        case 17, 19: action = { [weak self] in self?.playerNextTrack(nil) }
+        case 18, 20: action = { [weak self] in self?.playerPreviousTrack(nil) }
+        default: action = nil
         }
+        guard let action else { return false }
+
+        // Если мы ещё не владеем системным NowPlaying (например, до старта первого трека),
+        // срабатываем сразу; иначе ждём 65 мс, чтобы не продублировать вызов MPRemoteCommandCenter.
+        if !nowPlaying.isActiveSystemNowPlayingClient {
+            action()
+            return true
+        }
+        let triggerUptime = ProcessInfo.processInfo.systemUptime
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.065) { [weak self] in
+            guard let self else { return }
+            if self.nowPlaying.lastRemoteCommandUptime < triggerUptime - 0.15 {
+                action()
+            }
+        }
+        return true
     }
 
     // MARK: - Окно и тулбар
@@ -264,10 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         if #available(macOS 14.0, *) {
             configuration.preferences.isElementFullscreenEnabled = true
         }
-        // Отключаем встроенный MediaSession в WebKit, чтобы он не переопределял наш нативный
-        // NowPlayingController и не включал кнопки перемотки 15с (SkipForward/SkipBackward)
-        configuration.preferences.setValue(false, forKey: "mediaSessionEnabled")
-        configuration.preferences.setValue(false, forKey: "remotePlaybackEnabled")
+        // WebKit.GPU + перехваченный navigator.mediaSession публикуют MediaRemote и живой аудиопоток для Alcove.
         configuration.mediaTypesRequiringUserActionForPlayback = []
         // Инъекция на .atDocumentStart позволяет перехватить new Audio() и применить громкость до старта бандлов SoundCloud
         configuration.userContentController.addUserScript(
@@ -476,7 +473,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             settings.setEqualizer(bands: bands)
         }
         settings.syncEqualizerControls()
-        pushAllSettings()
+        let audio: [String: Any] = ["equalizerEnabled": settings.equalizerEnabled,
+                                   "equalizerBands": settings.equalizerBands,
+                                   "equalizerNormalization": settings.equalizerNormalization]
+        if let data = try? JSONSerialization.data(withJSONObject: audio),
+           let json = String(data: data, encoding: .utf8) {
+            webView.evaluateJavaScript("window.__diecloude?.setAll(\(json))")
+        }
     }
 
     @objc private func changeDiscordClientID(_ sender: NSTextField) {
@@ -788,15 +791,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             NSEvent.removeMonitor(keyEventMonitor)
             self.keyEventMonitor = nil
         }
-        if let globalMediaMonitor {
-            NSEvent.removeMonitor(globalMediaMonitor)
-            self.globalMediaMonitor = nil
-        }
         connectionRetryWorkItem?.cancel()
         vpnHealthTimer?.invalidate()
         vpnHealthTimer = nil
         discordRPC.setEnabled(false)
-        nowPlaying.disableRemoteCommands()
         nowPlaying.unregister()
         if isAppProxyEnabled {
             isAppProxyEnabled = false
@@ -833,6 +831,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             store.proxyConfigurations = []
             isAppProxyEnabled = false
         }
+        nowPlaying.updateProxy(enabled: enabled, port: port)
         webView.reload()
     }
 
@@ -894,11 +893,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     deinit {
         if let keyEventMonitor { NSEvent.removeMonitor(keyEventMonitor) }
-        if let globalMediaMonitor { NSEvent.removeMonitor(globalMediaMonitor) }
         connectionRetryWorkItem?.cancel()
         vpnHealthTimer?.invalidate()
         observations.removeAll()
-        nowPlaying.disableRemoteCommands()
         nowPlaying.unregister()
     }
 }

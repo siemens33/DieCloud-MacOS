@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private bool _isUpdatingSliders;
     private bool _isInitialized;
     private bool _isProxyBoundToWebView;
+    private bool _isClosing;
 
     public MainWindow()
     {
@@ -39,7 +40,6 @@ public partial class MainWindow : Window
         _vpnWindow = new VpnWindow(_settings, _xrayService);
         _updateManager = new UpdateManager();
 
-        _vpnWindow.Owner = this;
         _vpnWindow.OnProxyStateChanged += VpnWindow_OnProxyStateChanged;
 
         InitializeComponent();
@@ -68,15 +68,16 @@ public partial class MainWindow : Window
             WebViewControl.Visibility = Visibility.Visible;
         }
 
-        // Initialize SMTC
+        // Initialize SMTC & Win32 WM_APPCOMMAND media keys hook
         var hWnd = new WindowInteropHelper(this).Handle;
+        HwndSource.FromHwnd(hWnd)?.AddHook(WndProc);
         try
         {
             _smtc = new NowPlayingSMTC(hWnd);
-            _smtc.OnPlay += () => Dispatcher.Invoke(() => _bridge.ExecuteScriptAsync("window.__diecloude?.togglePlay?.();"));
-            _smtc.OnPause += () => Dispatcher.Invoke(() => _bridge.ExecuteScriptAsync("window.__diecloude?.togglePlay?.();"));
-            _smtc.OnNext += () => Dispatcher.Invoke(() => _bridge.ExecuteScriptAsync("(window.__diecloude?.next || window.__diecloude?.nextTrack)?.();"));
-            _smtc.OnPrevious += () => Dispatcher.Invoke(() => _bridge.ExecuteScriptAsync("(window.__diecloude?.prev || window.__diecloude?.prevTrack)?.();"));
+            _smtc.OnPlay += () => Dispatcher.InvokeAsync(() => _bridge.ExecuteScriptAsync("(window.__diecloude?.play || window.__diecloude?.togglePlay)?.();"));
+            _smtc.OnPause += () => Dispatcher.InvokeAsync(() => _bridge.ExecuteScriptAsync("(window.__diecloude?.pause || window.__diecloude?.togglePlay)?.();"));
+            _smtc.OnNext += () => Dispatcher.InvokeAsync(() => _bridge.ExecuteScriptAsync("(window.__diecloude?.next || window.__diecloude?.nextTrack)?.();"));
+            _smtc.OnPrevious += () => Dispatcher.InvokeAsync(() => _bridge.ExecuteScriptAsync("(window.__diecloude?.prev || window.__diecloude?.prevTrack)?.();"));
         }
         catch (Exception ex)
         {
@@ -153,14 +154,60 @@ public partial class MainWindow : Window
         UpdateVpnToolbarState(_xrayService.IsRunning && _settings.VPNEnabled);
 
         // Check for updates silently in the background after 4 seconds (matching macOS)
-        _ = Task.Delay(4000).ContinueWith(_ => Dispatcher.Invoke(() => _updateManager.CheckForUpdatesAsync(this, silentWhenCurrent: true)));
+        _ = Task.Delay(4000).ContinueWith(_ =>
+        {
+            if (_isClosing) return;
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (!_isClosing) _ = _updateManager.CheckForUpdatesAsync(this, silentWhenCurrent: true);
+            });
+        });
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_APPCOMMAND = 0x0319;
+        if (msg == WM_APPCOMMAND)
+        {
+            int cmd = (int)((lParam.ToInt64() >> 16) & 0x0FFF);
+            switch (cmd)
+            {
+                case 14: // APPCOMMAND_MEDIA_PLAY_PAUSE
+                    _ = _bridge.ExecuteScriptAsync("window.__diecloude?.togglePlay?.();");
+                    handled = true;
+                    break;
+                case 46: // APPCOMMAND_MEDIA_PLAY
+                    _ = _bridge.ExecuteScriptAsync("(window.__diecloude?.play || window.__diecloude?.togglePlay)?.();");
+                    handled = true;
+                    break;
+                case 47: // APPCOMMAND_MEDIA_PAUSE
+                    _ = _bridge.ExecuteScriptAsync("(window.__diecloude?.pause || window.__diecloude?.togglePlay)?.();");
+                    handled = true;
+                    break;
+                case 11: // APPCOMMAND_MEDIA_NEXTTRACK
+                    _ = _bridge.ExecuteScriptAsync("(window.__diecloude?.next || window.__diecloude?.nextTrack)?.();");
+                    handled = true;
+                    break;
+                case 12: // APPCOMMAND_MEDIA_PREVIOUSTRACK
+                    _ = _bridge.ExecuteScriptAsync("(window.__diecloude?.prev || window.__diecloude?.prevTrack)?.();");
+                    handled = true;
+                    break;
+                case 13: // APPCOMMAND_MEDIA_STOP
+                    _ = _bridge.ExecuteScriptAsync("(window.__diecloude?.pause || window.__diecloude?.togglePlay)?.();");
+                    handled = true;
+                    break;
+            }
+        }
+        return IntPtr.Zero;
     }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        _isClosing = true;
         _discordRpc.Dispose();
         _smtc?.Dispose();
         _xrayService.Dispose();
+        _vpnWindow.AllowClose = true;
         _vpnWindow.Close();
     }
 
@@ -202,7 +249,29 @@ public partial class MainWindow : Window
         RbAccentAmber.IsChecked = _settings.Accent == "amber";
         RbAccentBlue.IsChecked = _settings.Accent == "blue";
 
+        CmbPresets.SelectedIndex = DetectMatchingPresetIndex();
+
         _isInitialized = true;
+    }
+
+    private int DetectMatchingPresetIndex()
+    {
+        string[] presetKeys = ["flat", "bassBoost", "electronic", "rock", "vocal", "acoustic"];
+        for (int p = 0; p < presetKeys.Length; p++)
+        {
+            var bands = SettingsState.EqualizerPresets[presetKeys[p]];
+            bool match = true;
+            for (int i = 0; i < bands.Length && i < _settings.EqualizerBands.Length; i++)
+            {
+                if (Math.Abs(bands[i] - _settings.EqualizerBands[i]) > 0.05)
+                {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return p;
+        }
+        return 6;
     }
 
     private void BuildEqualizerSliders()
@@ -370,6 +439,10 @@ public partial class MainWindow : Window
 
     private void OpenVpnWindow()
     {
+        if (_vpnWindow.Owner == null && IsLoaded)
+        {
+            try { _vpnWindow.Owner = this; } catch { }
+        }
         _vpnWindow.Show();
         _vpnWindow.Activate();
     }

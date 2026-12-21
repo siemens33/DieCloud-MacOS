@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Web.WebView2.Core;
@@ -24,6 +25,22 @@ public sealed class WebViewBridge
         _settings = settings;
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetModuleHandle(string lpModuleName);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
+    private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
+
+    private static bool IsRunningUnderWine()
+    {
+        try
+        {
+            var ntdll = GetModuleHandle("ntdll.dll");
+            return ntdll != IntPtr.Zero && GetProcAddress(ntdll, "wine_get_version") != IntPtr.Zero;
+        }
+        catch { return false; }
+    }
+
     public async Task InitializeAsync(Microsoft.Web.WebView2.Wpf.WebView2 webViewControl, bool useProxy)
     {
         var userDataFolder = Path.Combine(
@@ -31,16 +48,22 @@ public sealed class WebViewBridge
             "DieCloud", "WebView2Data");
         Directory.CreateDirectory(userDataFolder);
 
-        var options = new CoreWebView2EnvironmentOptions();
-        var extraArgs = "--no-sandbox --disable-features=Translate,RendererAppContainer";
-        if (useProxy)
+        if (webViewControl.CoreWebView2 == null)
         {
-            extraArgs += $" --proxy-server=http://127.0.0.1:{Services.XrayService.LocalHttpPort}";
-        }
-        options.AdditionalBrowserArguments = extraArgs;
+            var options = new CoreWebView2EnvironmentOptions();
+            var underWine = IsRunningUnderWine();
+            var extraArgs = underWine
+                ? "--no-sandbox --disable-gpu-sandbox --disable-features=Translate,RendererAppContainer"
+                : "--disable-features=Translate";
+            if (useProxy)
+            {
+                extraArgs += $" --proxy-server=http://127.0.0.1:{Services.XrayService.LocalHttpPort}";
+            }
+            options.AdditionalBrowserArguments = extraArgs;
 
-        var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder, options);
-        await webViewControl.EnsureCoreWebView2Async(env);
+            var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder, options);
+            await webViewControl.EnsureCoreWebView2Async(env);
+        }
 
         _coreWebView2 = webViewControl.CoreWebView2;
 

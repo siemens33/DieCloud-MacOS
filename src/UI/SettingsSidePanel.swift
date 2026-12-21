@@ -52,7 +52,7 @@ enum SettingsSidePanelBuilder {
         name.font = .systemFont(ofSize: 18, weight: .bold)
 
         let verBadge = NSTextField(labelWithString: "v\(AppConfig.version)")
-        verBadge.font = .systemFont(ofSize: 10, weight: .bold)
+        verBadge.font = .systemFont(ofSize: 11, weight: .bold)
         verBadge.textColor = .secondaryLabelColor
         verBadge.wantsLayer = true
         verBadge.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
@@ -133,8 +133,8 @@ enum SettingsSidePanelBuilder {
         discordIdField.action = discordIdAction
         (discordIdField.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
         discordIdField.translatesAutoresizingMaskIntoConstraints = false
-        discordIdField.widthAnchor.constraint(equalToConstant: 180).isActive = true
-        discordIdField.controlSize = .small
+        discordIdField.controlSize = .regular
+        
         let discordIdRow = modernSettingsRow(
             icon: iconBadge(symbol: "number", color: .systemIndigo),
             title: "Discord Client ID",
@@ -151,7 +151,7 @@ enum SettingsSidePanelBuilder {
         eqSwitch.action = equalizerAction
         eqSwitch.tag = -1
         let eqRow = modernSettingsRow(icon: iconBadge(symbol: "slider.vertical.3", color: .systemOrange),
-                                     title: "Эквалайзер", subtitle: "10 полос · ±12 дБ · Автоматический CORS-роутинг", control: eqSwitch)
+                                     title: "Эквалайзер", subtitle: "10 полос от 32 Гц до 16 кГц", control: eqSwitch)
         let normalization = NSSwitch()
         normalization.controlSize = .small
         normalization.state = settings.equalizerNormalization ? .on : .off
@@ -258,15 +258,26 @@ enum SettingsSidePanelBuilder {
         scroll.drawsBackground = false
         scroll.documentView = stack
         scroll.translatesAutoresizingMaskIntoConstraints = false
+        let tint = NSBox()
+        tint.boxType = .custom
+        tint.borderWidth = 0
+        tint.fillColor = NSColor(calibratedWhite: 0.095, alpha: 0.91)
+        tint.frame = sidePanel.bounds
+        tint.autoresizingMask = [.width, .height]
+        sidePanel.addSubview(tint)
         sidePanel.addSubview(scroll)
         sidePanel.addSubview(close)
         root.addSubview(sidePanel, positioned: .above, relativeTo: relativeView)
 
+        let preferredWidth = sidePanel.widthAnchor.constraint(equalTo: root.widthAnchor, multiplier: 0.25, constant: 180)
+        preferredWidth.priority = .init(950)
+        preferredWidth.isActive = true
         let trailing = sidePanel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: 500)
         NSLayoutConstraint.activate([
             sidePanel.topAnchor.constraint(equalTo: root.topAnchor, constant: 52),
-            sidePanel.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
-            sidePanel.widthAnchor.constraint(equalToConstant: 420),
+            sidePanel.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -76),
+            sidePanel.widthAnchor.constraint(greaterThanOrEqualToConstant: 400),
+            sidePanel.widthAnchor.constraint(lessThanOrEqualToConstant: 480),
             trailing,
             scroll.topAnchor.constraint(equalTo: sidePanel.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: sidePanel.leadingAnchor),
@@ -322,16 +333,13 @@ enum SettingsSidePanelBuilder {
     }
 
     private static func makeCard(rows: [NSView]) -> NSView {
-        let card = NSVisualEffectView()
-        card.material = .hudWindow
-        card.appearance = NSAppearance(named: .darkAqua)
-        card.blendingMode = .withinWindow
+        let card = NSView()
         card.wantsLayer = true
         card.layer?.cornerRadius = 13
         card.layer?.masksToBounds = true
         card.layer?.borderWidth = 1
         card.layer?.borderColor = NSColor.white.withAlphaComponent(0.08).cgColor
-        card.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.025).cgColor
+        card.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.055).cgColor
         card.translatesAutoresizingMaskIntoConstraints = false
 
         let stack = NSStackView()
@@ -367,8 +375,8 @@ enum SettingsSidePanelBuilder {
 
     private static func sectionTitle(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text.uppercased())
-        label.font = .systemFont(ofSize: 10, weight: .bold)
-        label.textColor = .tertiaryLabelColor
+        label.font = .systemFont(ofSize: 11, weight: .bold)
+        label.textColor = .secondaryLabelColor
         if let attributed = label.attributedStringValue.mutableCopy() as? NSMutableAttributedString {
             attributed.addAttribute(.kern, value: 1.1, range: NSRange(location: 0, length: attributed.length))
             label.attributedStringValue = attributed
@@ -381,26 +389,54 @@ enum SettingsSidePanelBuilder {
         titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
         titleLabel.textColor = control.isEnabled ? .labelColor : .secondaryLabelColor
         titleLabel.lineBreakMode = .byTruncatingTail
-        let subtitleLabel = NSTextField(labelWithString: subtitle)
-        subtitleLabel.font = .systemFont(ofSize: 11)
+        let subtitleLabel = NSTextField(wrappingLabelWithString: subtitle)
+        subtitleLabel.font = .systemFont(ofSize: 12)
         subtitleLabel.textColor = control.isEnabled ? .secondaryLabelColor : .systemOrange
         subtitleLabel.lineBreakMode = .byWordWrapping
-        subtitleLabel.maximumNumberOfLines = 2
+        subtitleLabel.maximumNumberOfLines = 0
         let text = NSStackView(views: [titleLabel, subtitleLabel])
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 1
         text.translatesAutoresizingMaskIntoConstraints = false
 
-        let row = NSStackView(views: [icon, text, control])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 10
-        row.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
-        text.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        control.setContentHuggingPriority(.required, for: .horizontal)
-        control.setContentCompressionResistancePriority(.required, for: .horizontal)
+        for view in [icon, text, control] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            row.addSubview(view)
+        }
+        for label in [titleLabel, subtitleLabel] {
+            label.widthAnchor.constraint(equalTo: text.widthAnchor).isActive = true
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.setContentCompressionResistancePriority(.required, for: .vertical)
+        }
+        control.setAccessibilityLabel(title)
+        let stacked = control is NSSegmentedControl || control is NSTextField
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
+            icon.centerYAnchor.constraint(equalTo: text.centerYAnchor),
+            text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
+            text.topAnchor.constraint(equalTo: row.topAnchor, constant: 12),
+            control.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14)
+        ])
+        if stacked {
+            NSLayoutConstraint.activate([
+                text.trailingAnchor.constraint(equalTo: control.trailingAnchor),
+                control.leadingAnchor.constraint(equalTo: text.leadingAnchor),
+                control.topAnchor.constraint(equalTo: text.bottomAnchor, constant: 8),
+                control.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -12)
+            ])
+        } else {
+            if control is NSSlider { control.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.55).isActive = true }
+            control.setContentHuggingPriority(.required, for: .horizontal)
+            control.setContentCompressionResistancePriority(.required, for: .horizontal)
+            NSLayoutConstraint.activate([
+                text.trailingAnchor.constraint(equalTo: control.leadingAnchor, constant: -10),
+                control.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+                text.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -12)
+            ])
+        }
         return row
     }
 }

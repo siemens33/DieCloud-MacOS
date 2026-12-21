@@ -2,8 +2,8 @@ import AppKit
 
 enum AppConfig {
     static let name = "DieCloude"
-    static let version = "5.0.1"
-    static let build = "51"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "dev"
     static let author = "by siemens"
     static let homeURL = URL(string: "https://soundcloud.com/")!
     static let minSize = NSSize(width: 900, height: 600)
