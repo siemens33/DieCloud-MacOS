@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- Use the official WinRT projection for SystemMediaTransportControlsInterop; keep the Windows 10 runtime floor. -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.10240.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>resources\DieCloudIcon.ico</ApplicationIcon>
@@ -10,8 +12,11 @@
     <AssemblyProduct>DieCloud SoundCloud Client</AssemblyProduct>
     <AssemblyCompany>siemens</AssemblyCompany>
     <AssemblyDescription>High-performance native SoundCloud desktop client for Windows 10/11</AssemblyDescription>
-    <AssemblyVersion>5.0.2.0</AssemblyVersion>
-    <FileVersion>5.0.2.0</FileVersion>
+    <!-- Keep in sync with the checked Info.plist release version. -->
+    <Version>5.1.0</Version>
+    <AssemblyVersion>$(Version).0</AssemblyVersion>
+    <FileVersion>$(Version).0</FileVersion>
+    <DefaultItemExcludes>$(DefaultItemExcludes);build/**</DefaultItemExcludes>
     <StartupObject>DieCloud.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -21,7 +26,7 @@
   <ItemGroup>
     <Resource Include="resources\DieCloudIcon.ico" />
     <Resource Include="resources\DieCloudeIcon.png" />
-    <EmbeddedResource Include="resources\theme-engine.js" />
+    <EmbeddedResource Include="../resources/theme-engine.js" LogicalName="DieCloud.resources.theme-engine.js" />
     <EmbeddedResource Include="resources\adblock-rules.json" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
@@ -30,6 +35,14 @@
   <ItemGroup>
     <None Update="resources\**">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+    <!-- Only the shared engine is embedded or copied; ignore any legacy local copy. -->
+    <None Remove="resources/theme-engine.js" />
+    <None Include="../resources/theme-engine.js" Link="resources/theme-engine.js">
+      <TargetPath>resources/theme-engine.js</TargetPath>
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
     </None>
   </ItemGroup>
 

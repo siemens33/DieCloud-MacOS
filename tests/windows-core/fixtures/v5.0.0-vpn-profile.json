@@ -1,0 +1,30 @@
+{
+  "ModernDesign": false,
+  "Theme": false,
+  "RoundedCards": true,
+  "ArtworkHover": false,
+  "Focus": true,
+  "AdBlock": false,
+  "DiscordRPC": false,
+  "DiscordClientID": "1305221998971486258",
+  "Accent": "blue",
+  "Volume": 0.37,
+  "IsMuted": true,
+  "EqualizerEnabled": true,
+  "EqualizerNormalization": true,
+  "EqualizerBands": [
+    6,
+    -5,
+    4,
+    3,
+    1,
+    0,
+    0,
+    0,
+    1,
+    2
+  ],
+  "WelcomeShown": true,
+  "VPNEnabled": true,
+  "VPNConfig": "vless://00000000-0000-0000-0000-000000000001@qa.invalid:443?security=tls#Legacy-QA"
+}

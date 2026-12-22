@@ -1,40 +1,28 @@
 #!/bin/zsh
 set -euo pipefail
 
+if [[ $# -ne 0 && ( $# -ne 1 || "$1" != "--reveal" ) ]]; then
+  print -u2 "Usage: $0 [--reveal]"
+  exit 2
+fi
+
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BUILD="$ROOT/build"
-APP="$BUILD/DieCloude.app"
-VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Info.plist")"
-DMG="$BUILD/DieCloude-$VERSION.dmg"
-STAGE="$BUILD/dmg-stage"
+DMG="$BUILD/DieCloud-macos-universal.dmg"
 
 "$ROOT/build.sh"
+STAGE="$(mktemp -d "$BUILD/.dmg.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+mkdir -p "$STAGE/volume"
+ditto "$BUILD/DieCloud.app" "$STAGE/volume/DieCloud.app"
+ln -s /Applications "$STAGE/volume/Программы"
 
-rm -rf "$STAGE" "$DMG"
-mkdir -p "$STAGE"
-cp -R "$APP" "$STAGE/DieCloude.app"
-ln -s /Applications "$STAGE/Программы"
-# Первый запуск лежит в scripts/, со fallback на корень для старых checkout.
-if [[ -f "$ROOT/scripts/Первый запуск DieCloude.command" ]]; then
-  cp "$ROOT/scripts/Первый запуск DieCloude.command" "$STAGE/Первый запуск DieCloude.command"
-else
-  cp "$ROOT/Первый запуск DieCloude.command" "$STAGE/Первый запуск DieCloude.command"
+# No first-run script: preserve standard macOS signature checks.
+hdiutil create -volname DieCloud -srcfolder "$STAGE/volume" -format UDZO "$STAGE/DieCloud.dmg" >/dev/null
+hdiutil verify "$STAGE/DieCloud.dmg"
+mv -f "$STAGE/DieCloud.dmg" "$DMG"
+
+print -r -- "Тестовый DMG (ad-hoc, без нотариальной проверки): $DMG"
+if [[ $# -eq 1 ]]; then
+  open -R "$DMG"
 fi
-chmod 755 "$STAGE/Первый запуск DieCloude.command"
-
-# Создаёт стандартный установочный образ macOS.
-hdiutil create \
-  -volname "DieCloude" \
-  -srcfolder "$STAGE" \
-  -ov \
-  -format UDZO \
-  "$DMG" >/dev/null
-
-rm -rf "$STAGE"
-
-echo ""
-echo "✅ Установочный образ готов:"
-echo "$DMG"
-echo ""
-echo "Открой DMG и перетащи DieCloude.app в папку «Программы»."
-open -R "$DMG" 2>/dev/null || true

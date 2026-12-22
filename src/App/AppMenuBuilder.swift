@@ -25,6 +25,11 @@ enum AppMenuBuilder {
         // чтобы не перехватывать пробел во время набора поискового запроса.
         let playerItem = NSMenuItem()
         let playerMenu = NSMenu(title: "Плеер")
+        let commands = NSMenuItem(title: "Быстрые команды…", action: #selector(AppDelegate.openPlayerCommands(_:)), keyEquivalent: "p")
+        commands.keyEquivalentModifierMask = [.command, .shift]
+        commands.target = target
+        playerMenu.addItem(commands)
+        playerMenu.addItem(.separator())
 
         let togglePlay = NSMenuItem(title: "Пауза / Воспроизведение (Space)", action: #selector(AppDelegate.playerTogglePlay(_:)), keyEquivalent: " ")
         togglePlay.keyEquivalentModifierMask = .option
@@ -106,6 +111,17 @@ enum AppMenuBuilder {
         viewMenu.addItem(withTitle: "Настройки (⌘,)", action: #selector(AppDelegate.toggleInfoPanel(_:)), keyEquivalent: "")
         viewItem.submenu = viewMenu
         mainMenu.addItem(viewItem)
+
+        // Стандартные действия NSWindow: macOS сохраняет предыдущий размер для возврата из Zoom.
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Окно")
+        windowMenu.addItem(withTitle: "Свернуть", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Увеличить / восстановить", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        let fullScreen = windowMenu.addItem(withTitle: "Полноэкранный режим", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        fullScreen.keyEquivalentModifierMask = [.control, .command]
+        windowItem.submenu = windowMenu
+        mainMenu.addItem(windowItem)
+        NSApp.windowsMenu = windowMenu
 
         return mainMenu
     }

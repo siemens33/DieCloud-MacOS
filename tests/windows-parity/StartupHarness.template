@@ -1,0 +1,64 @@
+
+using System.Diagnostics;
+using DieCloud.Models;
+
+public class StartupHarness
+{
+    public class Helper
+    {
+        public bool IsRunning;
+        public bool IsXrayInstalled = true;
+        public bool StartSucceeds;
+        public bool StartThrows;
+        public bool Ready = true;
+        public Action? WhenChecking;
+        public int StartCount, DirectCount, CheckCount;
+        public Task<bool> EnsureXrayAvailableAsync() { CheckCount++; WhenChecking?.Invoke(); return Task.FromResult(Ready); }
+        public bool Start(VPNServer _) {
+            StartCount++;
+            if (StartThrows) throw new IOException("synthetic launcher failure");
+            return IsRunning = StartSucceeds;
+        }
+        public bool StartDirectMode() { DirectCount++; return true; }
+    }
+    private class VpnUi { public bool PlaybackUsesLocalProxy; }
+    private readonly VpnUi _vpnWindow = new();
+    private readonly SettingsState _settings;
+    private readonly bool _startupVpnRequired;
+    private bool _preparingStartupRoute, _startupRouteChosen, _isProxyBoundToWebView;
+    public int OpenCount, UpdaterCount, HoldCount;
+    public bool AutoConnectSaved => _settings.VpnAutoConnect;
+    public bool IsUsingProxy => _isProxyBoundToWebView;
+    public bool DirectListenerFlag => _vpnWindow.PlaybackUsesLocalProxy;
+    public bool ToolbarReportsConnected;
+    public Helper Xray => _xrayService;
+    private readonly Helper _xrayService = new();
+
+    public StartupHarness(bool autoConnect, bool savedServer = true)
+    {
+        _startupVpnRequired = autoConnect;
+        _settings = new SettingsState { VpnAutoConnect = autoConnect, SelectedVpnServerUri = "synthetic" };
+        if (savedServer) _settings.VpnServers.Add(new VPNServer { RawURI = "synthetic" });
+    }
+    public StartupHarness(SettingsState settings)
+    {
+        _settings = settings;
+        _startupVpnRequired = settings.VpnAutoConnect;
+    }
+    public Task Follow(CancellationToken token = default) => OpenStartupSoundCloudAsync(StartupRouteChoice.FollowSavedPreference, token);
+    public Task ContinueWithout() => OpenStartupSoundCloudAsync(StartupRouteChoice.ContinueWithoutVpn, default);
+    public Task ConnectedManually()
+    {
+        _settings.VPNEnabled = true; _xrayService.IsRunning = true;
+        return OpenStartupSoundCloudAsync(StartupRouteChoice.AlreadyConnectedVpn, default);
+    }
+    private Task OpenSoundCloudAsync(CancellationToken _) { OpenCount++; return Task.CompletedTask; }
+    private Task CheckForUpdatesAfterStartupAsync(CancellationToken _) { UpdaterCount++; return Task.CompletedTask; }
+    private void ShowWebUnavailable(string text, bool waitingForVpn) {
+        if (!waitingForVpn || !text.Contains("не открыт напрямую")) throw new InvalidOperationException("Missing held-state explanation");
+        HoldCount++;
+    }
+    private void UpdateVpnToolbarState(bool isConnected) { ToolbarReportsConnected = isConnected; }
+/* DIECLOUD_ROUTE_CHOICE */
+/* DIECLOUD_ROUTE_METHOD */
+}

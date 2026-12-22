@@ -228,7 +228,7 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
     private let keyField = NSSecureTextField()
     private let table = NSTableView()
     private let status = NSTextField(labelWithString: "VPN выключен")
-    private let statusDot = NSView()
+    private let statusDot = NSImageView()
     private let connectButton = NSButton(title: "Подключить", target: nil, action: nil)
     private let autoConnectSwitch = NSSwitch()
     private enum VPNDefaults {
@@ -238,9 +238,10 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
     }
     var onProxyChanged: ((Bool, Int) -> Void)?
 
-    init() {
+    init(appearance: NSAppearance? = nil) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 480), styleMask: [.titled,.closable,.resizable], backing: .buffered, defer: false)
-        window.title = "VPN — только DieCloude"; window.minSize = NSSize(width: 600, height: 400)
+        window.title = "VPN — только \(AppConfig.name)"; window.minSize = NSSize(width: 600, height: 400)
+        window.appearance = appearance
         // Контроллер владеет окном: после закрытия крестиком оно должно
         // корректно открываться снова через showWindow.
         window.isReleasedWhenClosed = false
@@ -250,11 +251,8 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
     required init?(coder: NSCoder) { fatalError() }
 
     private func buildUI() {
-        // Frosty-фон в тон приложению
-        let content = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 680, height: 480))
-        content.material = .underWindowBackground
-        content.blendingMode = .behindWindow
-        content.state = .active
+        let content = NativeSurfaceView(fill: NativeTheme.canvas)
+        content.frame = NSRect(x: 0, y: 0, width: 680, height: 480)
         window?.contentView = content
 
         let label = sectionHeader("ПОДПИСКА")
@@ -266,11 +264,11 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
         let refresh = NSButton(title: "Обновить ключ", target: self, action: #selector(refreshKey))
         refresh.bezelStyle = .inline
         refresh.controlSize = .small
-        refresh.contentTintColor = .secondaryLabelColor
+        refresh.contentTintColor = NativeTheme.label
         let ping = NSButton(title: "Проверить пинг", target: self, action: #selector(pingAll))
         ping.bezelStyle = .inline
         ping.controlSize = .small
-        ping.contentTintColor = .secondaryLabelColor
+        ping.contentTintColor = NativeTheme.label
         let keyButtons = NSStackView(views: [refresh, ping])
         keyButtons.orientation = .horizontal
         keyButtons.spacing = 14
@@ -295,20 +293,24 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
         table.doubleAction = #selector(connectFromTable(_:))    // двойной клик = подключить
         table.target = self
         let scroll = NSScrollView(); scroll.documentView = table; scroll.hasVerticalScroller = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.wantsLayer = true
-        scroll.layer?.cornerRadius = 10
-        scroll.layer?.borderWidth = 1
-        scroll.layer?.borderColor = NSColor.white.withAlphaComponent(0.06).cgColor
+        scroll.layer?.cornerRadius = 9
         scroll.layer?.masksToBounds = true
+        let tableFrame = NativeSurfaceView(fill: NativeTheme.surface, stroke: NativeTheme.divider, radius: 10)
+        tableFrame.translatesAutoresizingMaskIntoConstraints = false
+        tableFrame.addSubview(scroll)
 
         let hint = NSTextField(labelWithString: "Двойной клик по серверу — подключить.")
-        hint.textColor = .tertiaryLabelColor; hint.font = .systemFont(ofSize: 11)
+        hint.textColor = NativeTheme.muted; hint.font = .systemFont(ofSize: 11)
 
-        statusDot.wantsLayer = true
+        statusDot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+        statusDot.imageScaling = .scaleProportionallyUpOrDown
+        statusDot.setAccessibilityElement(false)
         statusDot.translatesAutoresizingMaskIntoConstraints = false
         statusDot.widthAnchor.constraint(equalToConstant: 8).isActive = true
         statusDot.heightAnchor.constraint(equalToConstant: 8).isActive = true
-        status.textColor = .secondaryLabelColor
+        status.textColor = NativeTheme.muted
         status.font = .systemFont(ofSize: 12)
         let statusRow = NSStackView(views: [statusDot, status, NSView(), connectButton])
         statusRow.orientation = .horizontal
@@ -317,7 +319,9 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
         statusRow.translatesAutoresizingMaskIntoConstraints = false
         statusRow.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        let stack = NSStackView(views: [label, keyField, keyButtons, autoRow, separator(), serversHeader, scroll, hint, statusRow])
+        let divider = NativeSurfaceView(fill: NativeTheme.divider)
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        let stack = NSStackView(views: [label, keyField, keyButtons, autoRow, divider, serversHeader, tableFrame, hint, statusRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -325,11 +329,10 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
         stack.setCustomSpacing(14, after: keyButtons)
         stack.setCustomSpacing(14, after: autoRow)
         stack.setCustomSpacing(14, after: serversHeader)
-        stack.setCustomSpacing(6, after: scroll)
+        stack.setCustomSpacing(6, after: tableFrame)
         stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
         stack.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(stack)
-        scroll.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
@@ -337,8 +340,14 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             keyField.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
             autoRow.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
-            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
-            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 280),
+            divider.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
+            divider.heightAnchor.constraint(equalToConstant: 1),
+            tableFrame.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
+            tableFrame.heightAnchor.constraint(greaterThanOrEqualToConstant: 280),
+            scroll.leadingAnchor.constraint(equalTo: tableFrame.leadingAnchor, constant: 1),
+            scroll.trailingAnchor.constraint(equalTo: tableFrame.trailingAnchor, constant: -1),
+            scroll.topAnchor.constraint(equalTo: tableFrame.topAnchor, constant: 1),
+            scroll.bottomAnchor.constraint(equalTo: tableFrame.bottomAnchor, constant: -1),
             statusRow.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
             refresh.widthAnchor.constraint(greaterThanOrEqualToConstant: 100)
         ])
@@ -348,8 +357,8 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
     /// Заголовок секции: маленький капс, приглушённый.
     private func sectionHeader(_ title: String) -> NSTextField {
         let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 10, weight: .semibold)
-        label.textColor = .tertiaryLabelColor
+        label.font = .systemFont(ofSize: 11, weight: .semibold)
+        label.textColor = NativeTheme.muted
         if let attributed = label.attributedStringValue.mutableCopy() as? NSMutableAttributedString {
             attributed.addAttribute(.kern, value: 1.2, range: NSRange(location: 0, length: attributed.length))
             label.attributedStringValue = attributed
@@ -357,22 +366,14 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
         return label
     }
 
-    private func separator() -> NSView {
-        let line = NSView()
-        line.wantsLayer = true
-        line.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.06).cgColor
-        line.translatesAutoresizingMaskIntoConstraints = false
-        line.heightAnchor.constraint(equalToConstant: 1).isActive = true
-        return line
-    }
-
     /// Строка настройки: текст слева, элемент управления справа.
     private func settingsRow(title: String, subtitle: String, control: NSControl) -> NSView {
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .systemFont(ofSize: 13)
+        titleLabel.textColor = NativeTheme.label
         let subtitleLabel = NSTextField(labelWithString: subtitle)
         subtitleLabel.font = .systemFont(ofSize: 11)
-        subtitleLabel.textColor = .secondaryLabelColor
+        subtitleLabel.textColor = NativeTheme.muted
         let text = NSStackView(views: [titleLabel, subtitleLabel])
         text.orientation = .vertical
         text.alignment = .leading
@@ -583,10 +584,14 @@ final class VPNWindowController: NSWindowController, NSTableViewDataSource, NSTa
     private func setStatus(_ text: String) {
         status.stringValue = text
         // Точка статуса: зелёная — соединено, серая — выключено
-        statusDot.layer?.backgroundColor = (XrayManager.shared.isRunning
-            ? NSColor.systemGreen
-            : NSColor.systemGray).withAlphaComponent(0.9).cgColor
-        statusDot.layer?.cornerRadius = 4
+        statusDot.contentTintColor = XrayManager.shared.isRunning ? Self.connectedColor : NativeTheme.muted
+    }
+
+    private static let connectedColor = NSColor(name: nil) { appearance in
+        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            return NSColor(srgbRed: 0.40, green: 0.87, blue: 0.65, alpha: 1)
+        }
+        return NSColor(srgbRed: 0.10, green: 0.43, blue: 0.26, alpha: 1)
     }
     func numberOfRows(in tableView:NSTableView)->Int{servers.count}
     func tableView(_ tableView:NSTableView, viewFor tableColumn:NSTableColumn?, row:Int)->NSView? { let id=tableColumn?.identifier.rawValue ?? ""; let field=NSTextField(labelWithString: id=="Сервер" ? servers[row].name : id=="Протокол" ? servers[row].scheme.uppercased() : (servers[row].pingMS.map{$0>=9999 ? "тайм-аут" : "\($0) ms"} ?? "—")); field.lineBreakMode = .byTruncatingTail; return field }

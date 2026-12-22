@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../windows/src/Models/SettingsState.cs" Link="SettingsState.cs" />
+    <Compile Include="../../windows/src/Models/VPNServer.cs" Link="VPNServer.cs" />
+    <Compile Include="../../windows/src/Services/SubscriptionParser.cs" Link="SubscriptionParser.cs" />
+    <None Update="fixtures/v5.0.0-vpn-profile.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

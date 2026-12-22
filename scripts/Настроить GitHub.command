@@ -12,7 +12,7 @@ PLIST="$REPO_ROOT/Info.plist"
 [[ -f "$PLIST" ]] || { echo "❌ Не найден Info.plist: $PLIST"; read -k 1 "?Нажми любую клавишу, чтобы закрыть окно."; exit 1; }
 
 clear
-echo "DieCloude — настройка GitHub"
+echo "DieCloud — настройка GitHub"
 echo "============================"
 echo ""
 

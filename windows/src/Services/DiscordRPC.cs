@@ -198,30 +198,32 @@ public sealed class DiscordRPC : IDisposable
             ["state"] = Truncate(string.IsNullOrEmpty(_playback.Artist) ? "SoundCloud" : _playback.Artist, 128)
         };
 
-        if (IsValidSoundCloudUrl(_playback.TrackURL))
+        // The logged-in WebView metadata is not proof of a track's public visibility.
+        var links = DiscordPresenceLinks.Minimize(_playback.TrackURL, _playback.Artwork, verifiedPublic: false);
+        if (links.Track is string trackUrl)
         {
             activity["buttons"] = new JsonArray
             {
                 new JsonObject
                 {
                     ["label"] = "Open on SoundCloud",
-                    ["url"] = _playback.TrackURL
+                    ["url"] = trackUrl
                 }
             };
         }
 
-        if (!string.IsNullOrEmpty(_playback.Artwork) && _playback.Artwork.StartsWith("https://"))
+        if (links.Artwork is string artwork)
         {
             activity["assets"] = new JsonObject
             {
-                ["large_image"] = _playback.Artwork
+                ["large_image"] = artwork
             };
         }
 
         double pos = double.IsFinite(_playback.Position) ? Math.Max(0, _playback.Position) : 0;
         double dur = double.IsFinite(_playback.Duration) ? Math.Max(0, _playback.Duration) : 0;
 
-        string key = $"{_playback.Title}\n{_playback.Artist}\n{_playback.Artwork}\n{_playback.TrackURL}\n{dur}";
+        string key = $"{_playback.Title}\n{_playback.Artist}\n{links.Artwork}\n{links.Track}\n{dur}";
         if (key == _lastActivity && (DateTime.UtcNow - _lastSentAt).TotalSeconds < 15) return;
 
         if (dur > pos && dur < 604800)
@@ -275,14 +277,6 @@ public sealed class DiscordRPC : IDisposable
         {
             // Socket disconnected
         }
-    }
-
-    private static bool IsValidSoundCloudUrl(string url)
-    {
-        if (string.IsNullOrEmpty(url) || url.Length > 512) return false;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
-        return (uri.Scheme == "https" || uri.Scheme == "http") &&
-               (uri.Host == "soundcloud.com" || uri.Host.EndsWith(".soundcloud.com"));
     }
 
     private static string Truncate(string value, int maxLen) =>

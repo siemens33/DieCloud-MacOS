@@ -167,7 +167,9 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        guard message.frameInfo.isMainFrame,
+              AppConfig.isSoundCloudPage(message.frameInfo.request.url),
+              let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
         let work = { [weak self] in
             guard let self else { return }
             switch type {

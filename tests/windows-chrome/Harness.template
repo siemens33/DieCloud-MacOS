@@ -1,0 +1,34 @@
+
+public readonly record struct Point(double X, double Y);
+public readonly record struct Thickness(double Left,double Top,double Right,double Bottom);
+public struct NativeRect { public int Left,Top,Right,Bottom; }
+
+public class ChromeContract
+{
+    private const int HtMaxButton = 9;
+    private readonly object BtnMaximize = new();
+    private bool _nativeMaximizePressed;
+    private bool _nativeMaximizeTracking;
+    public bool Visual, CaptureAllowed = true, TrackingEnabled;
+    public int Clicks;
+    private IntPtr _capture;
+    public Point Cursor;
+    public static IntPtr Wnd = new(255);
+    private struct NativeMouseTracking { public int Size; public uint Flags; public IntPtr Window; }
+    private struct NativePoint { public int X, Y; }
+    private static class Marshal { public static int SizeOf<T>() => 24; }
+    private bool IsOverMaximizeButton(Point point) => point is { X: >= -211 and <= -173, Y: >= -49 and <= -13 };
+    private void SetNativeMaximizeVisual(bool active) => Visual = active;
+    private void ToggleMaximize() => Clicks++;
+    private bool TrackMouseEvent(ref NativeMouseTracking tracking)
+        => TrackingEnabled = tracking.Flags == 0x12 && tracking.Window == Wnd;
+    private void SetCapture(IntPtr hwnd) { if (CaptureAllowed) _capture=hwnd; }
+    private IntPtr GetCapture() => _capture;
+    private void ReleaseCapture() => _capture=IntPtr.Zero;
+    private bool GetCursorPos(out NativePoint p) { p = new NativePoint { X=(int)Cursor.X,Y=(int)Cursor.Y }; return true; }
+    public bool Message(int msg,int hit,out IntPtr result) => TryHandleSnapButton(Wnd,msg,new IntPtr(hit),IntPtr.Zero,out result);
+    public bool Hit(int x,int y,out IntPtr result) => TryHandleSnapButton(Wnd,0x84,IntPtr.Zero,
+        new IntPtr(((long)(ushort)y << 16) | (ushort)x),out result);
+/* DIECLOUD_CHROME_METHODS */
+
+}

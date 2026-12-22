@@ -1,0 +1,30 @@
+void Test(bool ok,string name) { if (!ok) throw new Exception(name); Console.WriteLine($"PASS {name}"); }
+var c = new ChromeContract();
+Test(c.Hit(-195,-32,out var hit) && hit.ToInt64()==9 && !c.Hit(-212,-32,out _) && !c.Hit(180,20,out _), "negative-screen maximize hit test; pass through outside");
+Test(!c.Message(0xA0,9,out _) && c.TrackingEnabled && c.Visual, "Snap hover passes through to Windows");
+c.Cursor = new(-195,-32);
+Test(c.Message(0xA1,9,out _) && c.Message(0x202,0,out _) && c.Clicks==1, "capture and release inside toggles once");
+c.Message(0xA1,9,out _);
+c.Cursor = new(-220,-32);
+Test(c.Message(0x202,0,out _) && c.Clicks==1, "drag out of button does not toggle");
+c.Message(0xA1,9,out _);
+c.Message(0x215,0,out _);
+c.Cursor=new(-195,-32);
+Test(!c.Message(0x202,0,out _) && c.Clicks==1 && !c.Visual, "capture loss cancels click");
+c.Message(0xA1,9,out _);
+c.Message(0x1F,0,out _);
+Test(!c.Message(0x202,0,out _) && c.Clicks==1, "Windows cancel-mode releases press");
+c.CaptureAllowed=false;
+c.Message(0xA1,9,out _);
+Test(c.Message(0xA2,9,out _) && c.Clicks==2, "nonclient release fallback when capture unavailable");
+c.Message(0xA0,9,out _);
+c.Message(0x02A2,0,out _);
+Test(!c.Visual, "native mouse leave clears highlight");
+
+var work=new NativeRect { Left=-2560,Top=-70,Right=0,Bottom=1330 };
+var frame=new NativeRect { Left=-2572,Top=-82,Right=12,Bottom=1342 };
+Test(ChromeContract.GetWorkAreaInsets(frame,work,1.5,1.5)==new Thickness(8,8,8,8), "150% DPI off-primary work area projection");
+frame = new NativeRect { Left=0,Top=0,Right=1920,Bottom=1080 };
+work = new NativeRect { Left=60, Top=0, Right=1920, Bottom=1020 };
+Test(ChromeContract.GetWorkAreaInsets(frame,work,1.25,1.5)==new Thickness(48,0,0,40), "asymmetric taskbar and per-axis scaling");
+Test(ChromeContract.GetWorkAreaInsets(work,frame,1,1)==default, "no negative content insets inside work area");

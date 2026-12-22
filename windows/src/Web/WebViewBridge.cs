@@ -2,46 +2,54 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Web.WebView2.Core;
 using DieCloud.Models;
+using DieCloud.Services;
 
 namespace DieCloud.Web;
 
-public sealed class WebViewBridge
+public sealed class WebViewBridge : IDisposable
 {
     private CoreWebView2? _coreWebView2;
+    private CoreWebView2Environment? _browserEnvironment;
+    private readonly WebViewRecovery _recovery = new();
     private readonly SettingsState _settings;
+    private ulong _latestNavigationId;
+    internal bool UsesNativeMediaControls { get; private set; }
+    internal bool HasBoundCore => _coreWebView2 != null;
+    internal WebViewRecoveryAction RecoveryAction => _recovery.Action;
+    internal Task<bool> WaitForBrowserExitAsync(TimeSpan timeout, CancellationToken lifetime) =>
+        _recovery.WaitForBrowserExitAsync(timeout, lifetime);
+    internal bool CanContinueBrowserRetry(bool isClosing, CancellationToken lifetime, bool isCurrentBridge) =>
+        _recovery.CanContinueBrowserRetry(isClosing, lifetime, isCurrentBridge);
+    internal bool HasTrustedPlayerDocument
+    {
+        get
+        {
+            try { return RecoveryAction == WebViewRecoveryAction.None && IsSoundCloudPage(_coreWebView2?.Source); }
+            catch (Exception ex) when (ex is InvalidOperationException or COMException) { return false; }
+        }
+    }
 
     public event Action<string, string, string, string>? OnMetaReceived;
     public event Action<bool, double, double>? OnPlaybackStateReceived;
     public event Action<double, bool>? OnVolumeReceived;
     public event Action? OnEscapeReceived;
+    public event Action? OnPlayerMissing;
+    internal event Action<WebViewBridge>? OnProcessRecoveryNeeded;
     public event Action? OnNavigationStarting;
-    public event Action<bool>? OnNavigationCompleted;
+    // Null means success; cancellation is not a connection error.
+    public event Action<CoreWebView2WebErrorStatus?>? OnNavigationCompleted;
 
     public WebViewBridge(SettingsState settings)
     {
         _settings = settings;
     }
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr GetModuleHandle(string lpModuleName);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
-    private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
-
-    private static bool IsRunningUnderWine()
-    {
-        try
-        {
-            var ntdll = GetModuleHandle("ntdll.dll");
-            return ntdll != IntPtr.Zero && GetProcAddress(ntdll, "wine_get_version") != IntPtr.Zero;
-        }
-        catch { return false; }
-    }
-
-    public async Task InitializeAsync(Microsoft.Web.WebView2.Wpf.WebView2 webViewControl, bool useProxy)
+    public async Task InitializeAsync(Microsoft.Web.WebView2.Wpf.WebView2 webViewControl, bool useProxy,
+        CancellationToken cancellationToken, bool nativeMediaControlsReady = false)
     {
         var userDataFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -50,112 +58,159 @@ public sealed class WebViewBridge
 
         if (webViewControl.CoreWebView2 == null)
         {
-            var options = new CoreWebView2EnvironmentOptions();
-            var underWine = IsRunningUnderWine();
-            var extraArgs = underWine
-                ? "--no-sandbox --disable-gpu-sandbox --disable-features=Translate,RendererAppContainer"
-                : "--disable-features=Translate";
-            if (useProxy)
-            {
-                extraArgs += $" --proxy-server=http://127.0.0.1:{Services.XrayService.LocalHttpPort}";
-            }
-            options.AdditionalBrowserArguments = extraArgs;
+            bool nativeOwner = WindowsMediaCommands.ShouldConfigureNativeOwner(nativeMediaControlsReady,
+                browserAlreadyInitialized: webViewControl.CoreWebView2 != null);
 
-            var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder, options);
-            await webViewControl.EnsureCoreWebView2Async(env);
+            async Task InitializeWithOwnerAsync(bool requestNativeOwner)
+            {
+                var options = new CoreWebView2EnvironmentOptions();
+                // Native SMTC owns the system session only in a WebView built with matching options.
+                var extraArgs = "--disable-features=" + WindowsMediaCommands.DisabledBrowserFeatures(requestNativeOwner);
+                if (useProxy)
+                    extraArgs += $" --proxy-server=http://127.0.0.1:{XrayService.LocalHttpPort}";
+                options.AdditionalBrowserArguments = extraArgs;
+                var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder, options);
+                cancellationToken.ThrowIfCancellationRequested();
+                await webViewControl.EnsureCoreWebView2Async(env);
+                UsesNativeMediaControls = requestNativeOwner;
+            }
+
+            try { await InitializeWithOwnerAsync(nativeOwner); }
+            catch (COMException ex) when (nativeOwner && webViewControl.CoreWebView2 == null &&
+                                         ex.HResult == unchecked((int)0x8007139F))
+            {
+                // A live browser may have started with the old options. Keep browser media controls
+                // available rather than failing playback over conflicting optional media ownership.
+                cancellationToken.ThrowIfCancellationRequested();
+                await InitializeWithOwnerAsync(false);
+            }
         }
 
-        _coreWebView2 = webViewControl.CoreWebView2;
+        cancellationToken.ThrowIfCancellationRequested();
+        _coreWebView2 = webViewControl.CoreWebView2
+            ?? throw new InvalidOperationException("Не удалось запустить WebView2.");
 
-        // Configure settings
-        _coreWebView2.Settings.IsStatusBarEnabled = false;
-        _coreWebView2.Settings.AreDevToolsEnabled = true;
-        _coreWebView2.Settings.IsSwipeNavigationEnabled = true;
+        var view = _coreWebView2;
+        _recovery.ObserveBrowser(view.BrowserProcessId);
+        _browserEnvironment = view.Environment;
+        _browserEnvironment.BrowserProcessExited += Environment_BrowserProcessExited;
+        view.ProcessFailed += View_ProcessFailed;
 
-        // Inject theme-engine.js on every document creation
-        var script = LoadThemeEngineScript();
-        script = script.Replace("__SETTINGS__", _settings.ToBridgeJson());
-        await _coreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script);
+        // Configure settings and inject the versioned theme on each document creation.
+        view.Settings.IsStatusBarEnabled = false;
+        view.Settings.AreDevToolsEnabled = true;
+        view.Settings.IsSwipeNavigationEnabled = true;
+        var script = LoadThemeEngineScript().Replace("__SETTINGS__", _settings.ToBridgeJson());
+        await view.AddScriptToExecuteOnDocumentCreatedAsync(script);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // Navigation events
-        _coreWebView2.NavigationStarting += (_, _) =>
+        view.NavigationStarting += View_NavigationStarting;
+        view.NavigationCompleted += View_NavigationCompleted;
+        SetupAdBlock(view);
+        view.WebMessageReceived += CoreWebView2_WebMessageReceived;
+    }
+
+    private void View_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (!ReferenceEquals(sender, _coreWebView2) || RecoveryAction != WebViewRecoveryAction.None) return;
+        _latestNavigationId = e.NavigationId;
+        OnNavigationStarting?.Invoke();
+    }
+
+    private async void View_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        if (!ReferenceEquals(sender, _coreWebView2) || e.NavigationId != _latestNavigationId ||
+            RecoveryAction != WebViewRecoveryAction.None) return;
+        OnNavigationCompleted?.Invoke(e.IsSuccess ? null : e.WebErrorStatus);
+        if (e.IsSuccess) await PushAllSettingsAsync();
+    }
+
+    private void View_ProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        if (!ReferenceEquals(sender, _coreWebView2)) return;
+        var changed = e.ProcessFailedKind switch
         {
-            OnNavigationStarting?.Invoke();
+            CoreWebView2ProcessFailedKind.BrowserProcessExited => _recovery.ReportBrowserFailure(),
+            CoreWebView2ProcessFailedKind.RenderProcessExited => _recovery.ReportRendererFailure(),
+            _ => false
         };
+        if (changed) OnProcessRecoveryNeeded?.Invoke(this);
+    }
 
-        // Synchronize settings upon navigation completed
-        _coreWebView2.NavigationCompleted += async (_, e) =>
+    private void Environment_BrowserProcessExited(object? sender, CoreWebView2BrowserProcessExitedEventArgs e)
+    {
+        if (!ReferenceEquals(sender, _browserEnvironment) || !_recovery.ConfirmBrowserExit(e.BrowserProcessId))
+            return;
+        if (e.BrowserProcessExitKind == CoreWebView2BrowserProcessExitKind.Failed && _recovery.ReportBrowserFailure())
+            OnProcessRecoveryNeeded?.Invoke(this);
+    }
+
+    public void NavigateHome()
+    {
+        if (_coreWebView2 is not { } view || !_recovery.TryBeginNavigation())
+            throw new InvalidOperationException("Не удалось восстановить WebView2.");
+        // Never replay the failed address, which could be an OAuth redirect.
+        view.Navigate("https://soundcloud.com/");
+    }
+
+    public void Dispose()
+    {
+        // Clear first so any pending callback from the previous control cannot update the app.
+        var view = _coreWebView2;
+        var environment = _browserEnvironment;
+        _coreWebView2 = null;
+        _browserEnvironment = null;
+        if (environment != null) Unsubscribe(() => environment.BrowserProcessExited -= Environment_BrowserProcessExited);
+        if (view == null) return;
+        Unsubscribe(() => view.ProcessFailed -= View_ProcessFailed);
+        Unsubscribe(() => view.NavigationStarting -= View_NavigationStarting);
+        Unsubscribe(() => view.NavigationCompleted -= View_NavigationCompleted);
+        Unsubscribe(() => view.WebResourceRequested -= View_WebResourceRequested);
+        Unsubscribe(() => view.WebMessageReceived -= CoreWebView2_WebMessageReceived);
+    }
+
+    private static void Unsubscribe(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException)
         {
-            OnNavigationCompleted?.Invoke(e.IsSuccess);
-            if (e.IsSuccess)
-            {
-                await PushAllSettingsAsync();
-            }
-        };
-
-        // Setup AdBlock filter
-        SetupAdBlock();
-
-        // Listen for WebMessages from theme-engine.js
-        _coreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
-
-        // Navigate to SoundCloud AFTER environment is fully initialized
-        webViewControl.Source = new Uri("https://soundcloud.com");
+            System.Diagnostics.Debug.WriteLine($"WebView2 handler already unavailable ({ex.GetType().Name}).");
+        }
     }
 
     private static string LoadThemeEngineScript()
     {
-        // 1. Try local file in resources/
-        var localPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "resources", "theme-engine.js");
-        if (File.Exists(localPath))
-        {
-            try { return File.ReadAllText(localPath); } catch { }
-        }
-
-        // 2. Try embedded resource
-        var asm = typeof(WebViewBridge).Assembly;
-        foreach (var resName in asm.GetManifestResourceNames())
-        {
-            if (resName.EndsWith("theme-engine.js", StringComparison.OrdinalIgnoreCase))
-            {
-                using var stream = asm.GetManifestResourceStream(resName);
-                if (stream != null)
-                {
-                    using var reader = new StreamReader(stream);
-                    return reader.ReadToEnd();
-                }
-            }
-        }
-
-        return "console.warn('DieCloud: theme-engine.js not found');";
+        // Use the versioned package resource, never a stale loose copy left by an upgrade.
+        const string resourceName = "DieCloud.resources.theme-engine.js";
+        using var stream = typeof(WebViewBridge).Assembly.GetManifestResourceStream(resourceName)
+            ?? throw new InvalidOperationException("В сборке DieCloud отсутствует общий ресурс плеера.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
-    private void SetupAdBlock()
+    private void SetupAdBlock(CoreWebView2 view)
     {
-        if (_coreWebView2 == null) return;
-
         // Specific ad-network filters to avoid intercepting legitimate SoundCloud media streams
-        _coreWebView2.AddWebResourceRequestedFilter("*doubleclick.net*", CoreWebView2WebResourceContext.All);
-        _coreWebView2.AddWebResourceRequestedFilter("*google-analytics.com*", CoreWebView2WebResourceContext.All);
-        _coreWebView2.AddWebResourceRequestedFilter("*googlesyndication.com*", CoreWebView2WebResourceContext.All);
-        _coreWebView2.AddWebResourceRequestedFilter("*googleadservices.com*", CoreWebView2WebResourceContext.All);
-        _coreWebView2.AddWebResourceRequestedFilter("*scorecardresearch.com*", CoreWebView2WebResourceContext.All);
-        _coreWebView2.AddWebResourceRequestedFilter("*amazon-adsystem.com*", CoreWebView2WebResourceContext.All);
-        _coreWebView2.AddWebResourceRequestedFilter("*moatads.com*", CoreWebView2WebResourceContext.All);
-        _coreWebView2.AddWebResourceRequestedFilter("*adnxs.com*", CoreWebView2WebResourceContext.All);
-        _coreWebView2.AddWebResourceRequestedFilter("*ads.soundcloud.com*", CoreWebView2WebResourceContext.All);
+        view.AddWebResourceRequestedFilter("*doubleclick.net*", CoreWebView2WebResourceContext.All);
+        view.AddWebResourceRequestedFilter("*google-analytics.com*", CoreWebView2WebResourceContext.All);
+        view.AddWebResourceRequestedFilter("*googlesyndication.com*", CoreWebView2WebResourceContext.All);
+        view.AddWebResourceRequestedFilter("*googleadservices.com*", CoreWebView2WebResourceContext.All);
+        view.AddWebResourceRequestedFilter("*scorecardresearch.com*", CoreWebView2WebResourceContext.All);
+        view.AddWebResourceRequestedFilter("*amazon-adsystem.com*", CoreWebView2WebResourceContext.All);
+        view.AddWebResourceRequestedFilter("*moatads.com*", CoreWebView2WebResourceContext.All);
+        view.AddWebResourceRequestedFilter("*adnxs.com*", CoreWebView2WebResourceContext.All);
+        view.AddWebResourceRequestedFilter("*ads.soundcloud.com*", CoreWebView2WebResourceContext.All);
 
-        _coreWebView2.WebResourceRequested += (sender, args) =>
-        {
-            if (!_settings.AdBlock) return;
+        view.WebResourceRequested += View_WebResourceRequested;
+    }
 
-            var uri = args.Request.Uri;
-            if (IsAdUrl(uri))
-            {
-                args.Response = _coreWebView2.Environment.CreateWebResourceResponse(
-                    Stream.Null, 204, "No Content", "Content-Type: text/plain");
-            }
-        };
+    private void View_WebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs args)
+    {
+        if (sender is not CoreWebView2 view || !ReferenceEquals(view, _coreWebView2) ||
+            RecoveryAction != WebViewRecoveryAction.None || !_settings.AdBlock || !IsAdUrl(args.Request.Uri))
+            return;
+        args.Response = view.Environment.CreateWebResourceResponse(
+            Stream.Null, 204, "No Content", "Content-Type: text/plain");
     }
 
     private static bool IsAdUrl(string url)
@@ -180,11 +235,19 @@ public sealed class WebViewBridge
                lower.Contains("/audio-ads");
     }
 
+    private static bool IsSoundCloudPage(string? source) =>
+        Uri.TryCreate(source, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo)
+        && uri.Host is "soundcloud.com" or "www.soundcloud.com" or "m.soundcloud.com";
+
     private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        if (!ReferenceEquals(sender, _coreWebView2) || !HasTrustedPlayerDocument) return;
         try
         {
+            if (!IsSoundCloudPage(e.Source)) return;
             var json = e.WebMessageAsJson;
+            if (json.Length > 32_768) return;
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
@@ -221,6 +284,10 @@ public sealed class WebViewBridge
             {
                 OnEscapeReceived?.Invoke();
             }
+            else if (type == "playerMissing")
+            {
+                OnPlayerMissing?.Invoke();
+            }
         }
         catch (Exception ex)
         {
@@ -230,14 +297,34 @@ public sealed class WebViewBridge
 
     public async Task PushAllSettingsAsync()
     {
-        if (_coreWebView2 == null) return;
         var json = _settings.ToBridgeJson();
-        await _coreWebView2.ExecuteScriptAsync($"window.__diecloude?.setAll?.({json});");
+        await ExecuteScriptAsync($"window.__diecloude?.setAll?.({json});");
+    }
+
+    public async Task<bool> SetPlayerCommandsOpenAsync(bool open)
+    {
+        var view = _coreWebView2;
+        if (view == null || !HasTrustedPlayerDocument) return false;
+        try
+        {
+            var script = open ? "window.__diecloude?.openCommands?.() === true"
+                : "window.__diecloude?.closeCommands?.() === true";
+            return (await view.ExecuteScriptAsync(script)) == "true" && ReferenceEquals(view, _coreWebView2);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return false;
+        }
     }
 
     public async Task ExecuteScriptAsync(string script)
     {
-        if (_coreWebView2 == null) return;
-        await _coreWebView2.ExecuteScriptAsync(script);
+        var view = _coreWebView2;
+        if (view == null || !HasTrustedPlayerDocument) return;
+        try { await view.ExecuteScriptAsync(script); }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException)
+        {
+            System.Diagnostics.Debug.WriteLine($"WebView2 script not available ({ex.GetType().Name}).");
+        }
     }
 }

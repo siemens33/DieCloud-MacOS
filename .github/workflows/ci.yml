@@ -1,0 +1,109 @@
+name: DieCloud CI (artifacts only)
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check release metadata, tooling and theme syntax
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python3 scripts/check_version.py
+          python3 -m unittest discover -s scripts -p test_release_tools.py
+          node --check resources/theme-engine.js
+
+  macos:
+    needs: preflight
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      DIECLOUD_REQUIRE_APPKIT_GLASS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test macOS update selection offline
+        run: |
+          swiftc src/Services/UpdateReleasePolicy.swift tests/updater/main.swift -o "$RUNNER_TEMP/diecloud-updater-tests"
+          "$RUNNER_TEMP/diecloud-updater-tests"
+      - name: Test macOS Discord link policy offline
+        run: |
+          swiftc src/Services/DiscordPresenceLinks.swift tests/discord-presence/main.swift -o "$RUNNER_TEMP/diecloud-discord-tests"
+          "$RUNNER_TEMP/diecloud-discord-tests"
+      - name: Test compiler selection and old-SDK fallback
+        run: bash scripts/test_macos_build_sdk.sh
+      - name: Build and inspect universal app and DMG
+        run: |
+          zsh -n build.sh
+          zsh -n package-dmg.sh
+          ./package-dmg.sh
+          plutil -lint build/DieCloud.app/Contents/Info.plist
+          lipo build/DieCloud.app/Contents/MacOS/DieCloud -verify_arch arm64
+          lipo build/DieCloud.app/Contents/MacOS/DieCloud -verify_arch x86_64
+          codesign --verify --deep --strict build/DieCloud.app
+          hdiutil verify build/DieCloud-macos-universal.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diecloud-macos
+          path: build/DieCloud-macos-universal.dmg
+          if-no-files-found: error
+
+  windows:
+    needs: preflight
+    runs-on: windows-2025
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [win-x64, win-arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Test Windows updater and settings offline
+        if: matrix.runtime == 'win-x64'
+        shell: pwsh
+        run: |
+          dotnet run --project tests/updater/DotNetTests.csproj
+          if ($LASTEXITCODE -ne 0) { throw 'Updater checks failed.' }
+          dotnet run --project tests/windows-core/SettingsChecks.csproj
+          if ($LASTEXITCODE -ne 0) { throw 'Settings checks failed.' }
+          dotnet run --project tests/discord-presence/DotNetTests.csproj
+          if ($LASTEXITCODE -ne 0) { throw 'Discord link policy checks failed.' }
+          python tests/windows-parity/run.py --repo .
+          if ($LASTEXITCODE -ne 0) { throw 'Windows startup/accent checks failed.' }
+          python tests/windows-chrome/run.py --repo .
+          if ($LASTEXITCODE -ne 0) { throw 'Windows resize/Snap contract checks failed.' }
+          dotnet run --project tests/windows-smtc/ContractChecks.csproj
+          if ($LASTEXITCODE -ne 0) { throw 'Windows SMTC contract checks failed.' }
+          dotnet run --project tests/windows-recovery/ContractChecks.csproj
+          if ($LASTEXITCODE -ne 0) { throw 'WebView2 recovery checks failed.' }
+          & .\tests\windows-packaging\packaging.test.ps1
+      - name: Publish and check architecture, dependencies, installer and portable ZIP
+        shell: pwsh
+        env:
+          TARGET_RUNTIME: ${{ matrix.runtime }}
+          APPROVED_PORTABLE_INNO: ${{ vars.DIECLOUD_APPROVE_INNO_711 }}
+        run: |
+          $approved = $env:APPROVED_PORTABLE_INNO -ceq 'true'
+          $compiler = .\windows\ensure-inno-ci.ps1 -ApprovedPortableInstall:$approved
+          .\windows\build.ps1 -Runtime $env:TARGET_RUNTIME -CompilerPath $compiler
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diecloud-${{ matrix.runtime }}
+          path: windows/build/${{ matrix.runtime }}/artifacts/*
+          if-no-files-found: error

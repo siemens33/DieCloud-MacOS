@@ -1,0 +1,853 @@
+{
+  "browser": "131.0.6778.0",
+  "hashes": {
+    "5.0.3": "2b9d3193cd44567a4dade76a7cd715dbe6c914909e55fcbfcde196f7ea8e5ea7",
+    "5.1": "37a94dceafecb697ad4811abc61b5ba45dd9a945fedf98f7c8bedd11bb63444b"
+  },
+  "layouts": [
+    {
+      "release": "5.0.3",
+      "width": 1000,
+      "height": 720,
+      "os": "dark",
+      "track": {
+        "colorScheme": "dark",
+        "width": 1000,
+        "scrollWidth": 1030,
+        "dockHeight": 56,
+        "maxScroll": 97,
+        "heroGap": 0,
+        "controls": 12,
+        "targets": [
+          {
+            "label": "Назад",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Воспроизвести",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Вперёд",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Перемешать",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Повтор",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Позиция",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Громкость",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Обложка",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__titleLink",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__artist",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Нравится",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Очередь",
+            "allFit": true,
+            "centerHit": true
+          }
+        ]
+      },
+      "artist": {
+        "banner": "linear-gradient(rgb(20, 22, 31), rgb(8, 9, 12))",
+        "avatarCorner": "50%"
+      },
+      "mode": {
+        "focusApplied": true,
+        "recommendationsVisible": false,
+        "commentsVisible": false,
+        "helpVisible": false,
+        "legalVisible": true,
+        "footerToDock": 64
+      }
+    },
+    {
+      "release": "5.1",
+      "width": 1000,
+      "height": 720,
+      "os": "dark",
+      "track": {
+        "colorScheme": "dark",
+        "width": 1000,
+        "scrollWidth": 1000,
+        "dockHeight": 57,
+        "maxScroll": 68,
+        "heroGap": 0,
+        "controls": 12,
+        "targets": [
+          {
+            "label": "Назад",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Воспроизвести",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Вперёд",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Перемешать",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Повтор",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Позиция",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Громкость",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Обложка",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__titleLink",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__artist",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Нравится",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Очередь",
+            "allFit": true,
+            "centerHit": true
+          }
+        ]
+      },
+      "artist": {
+        "banner": "linear-gradient(122deg, rgb(69, 102, 116), rgb(73, 102, 83) 54%, rgb(154, 140, 106))",
+        "avatarCorner": "50%"
+      },
+      "mode": {
+        "focusApplied": true,
+        "recommendationsVisible": false,
+        "commentsVisible": false,
+        "helpVisible": true,
+        "legalVisible": true,
+        "footerToDock": 0
+      }
+    },
+    {
+      "release": "5.0.3",
+      "width": 1000,
+      "height": 720,
+      "os": "light",
+      "track": {
+        "colorScheme": "dark",
+        "width": 1000,
+        "scrollWidth": 1030,
+        "dockHeight": 56,
+        "maxScroll": 97,
+        "heroGap": 0,
+        "controls": 12,
+        "targets": [
+          {
+            "label": "Назад",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Воспроизвести",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Вперёд",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Перемешать",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Повтор",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Позиция",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Громкость",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Обложка",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__titleLink",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__artist",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Нравится",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Очередь",
+            "allFit": true,
+            "centerHit": true
+          }
+        ]
+      },
+      "artist": {
+        "banner": "linear-gradient(rgb(20, 22, 31), rgb(8, 9, 12))",
+        "avatarCorner": "50%"
+      },
+      "mode": {
+        "focusApplied": true,
+        "recommendationsVisible": false,
+        "commentsVisible": false,
+        "helpVisible": false,
+        "legalVisible": true,
+        "footerToDock": 64
+      }
+    },
+    {
+      "release": "5.1",
+      "width": 1000,
+      "height": 720,
+      "os": "light",
+      "track": {
+        "colorScheme": "light",
+        "width": 1000,
+        "scrollWidth": 1000,
+        "dockHeight": 57,
+        "maxScroll": 68,
+        "heroGap": 0,
+        "controls": 12,
+        "targets": [
+          {
+            "label": "Назад",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Воспроизвести",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Вперёд",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Перемешать",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Повтор",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Позиция",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Громкость",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Обложка",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__titleLink",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__artist",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Нравится",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Очередь",
+            "allFit": true,
+            "centerHit": true
+          }
+        ]
+      },
+      "artist": {
+        "banner": "linear-gradient(122deg, rgb(69, 102, 116), rgb(73, 102, 83) 54%, rgb(154, 140, 106))",
+        "avatarCorner": "50%"
+      },
+      "mode": {
+        "focusApplied": true,
+        "recommendationsVisible": false,
+        "commentsVisible": false,
+        "helpVisible": true,
+        "legalVisible": true,
+        "footerToDock": 0
+      }
+    },
+    {
+      "release": "5.0.3",
+      "width": 390,
+      "height": 720,
+      "os": "dark",
+      "track": {
+        "colorScheme": "dark",
+        "width": 390,
+        "scrollWidth": 1030,
+        "dockHeight": 56,
+        "maxScroll": 65,
+        "heroGap": 0,
+        "controls": 12,
+        "targets": [
+          {
+            "label": "Назад",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Воспроизвести",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Вперёд",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Перемешать",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Повтор",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Позиция",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Громкость",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Обложка",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__titleLink",
+            "allFit": false,
+            "centerHit": false
+          },
+          {
+            "label": "playbackSoundBadge__artist",
+            "allFit": false,
+            "centerHit": false
+          },
+          {
+            "label": "Нравится",
+            "allFit": false,
+            "centerHit": false
+          },
+          {
+            "label": "Очередь",
+            "allFit": false,
+            "centerHit": false
+          }
+        ]
+      },
+      "artist": {
+        "banner": "linear-gradient(rgb(20, 22, 31), rgb(8, 9, 12))",
+        "avatarCorner": "50%"
+      },
+      "mode": {
+        "focusApplied": true,
+        "recommendationsVisible": false,
+        "commentsVisible": false,
+        "helpVisible": false,
+        "legalVisible": true,
+        "footerToDock": 74
+      }
+    },
+    {
+      "release": "5.1",
+      "width": 390,
+      "height": 720,
+      "os": "dark",
+      "track": {
+        "colorScheme": "dark",
+        "width": 390,
+        "scrollWidth": 390,
+        "dockHeight": 89,
+        "maxScroll": 87,
+        "heroGap": 0,
+        "controls": 12,
+        "targets": [
+          {
+            "label": "Назад",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Воспроизвести",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Вперёд",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Перемешать",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Повтор",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Позиция",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Громкость",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Обложка",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__titleLink",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__artist",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Нравится",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Очередь",
+            "allFit": true,
+            "centerHit": true
+          }
+        ]
+      },
+      "artist": {
+        "banner": "linear-gradient(122deg, rgb(69, 102, 116), rgb(73, 102, 83) 54%, rgb(154, 140, 106))",
+        "avatarCorner": "50%"
+      },
+      "mode": {
+        "focusApplied": true,
+        "recommendationsVisible": false,
+        "commentsVisible": false,
+        "helpVisible": true,
+        "legalVisible": true,
+        "footerToDock": 1
+      }
+    },
+    {
+      "release": "5.0.3",
+      "width": 390,
+      "height": 720,
+      "os": "light",
+      "track": {
+        "colorScheme": "dark",
+        "width": 390,
+        "scrollWidth": 1030,
+        "dockHeight": 56,
+        "maxScroll": 65,
+        "heroGap": 0,
+        "controls": 12,
+        "targets": [
+          {
+            "label": "Назад",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Воспроизвести",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Вперёд",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Перемешать",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Повтор",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Позиция",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Громкость",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Обложка",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__titleLink",
+            "allFit": false,
+            "centerHit": false
+          },
+          {
+            "label": "playbackSoundBadge__artist",
+            "allFit": false,
+            "centerHit": false
+          },
+          {
+            "label": "Нравится",
+            "allFit": false,
+            "centerHit": false
+          },
+          {
+            "label": "Очередь",
+            "allFit": false,
+            "centerHit": false
+          }
+        ]
+      },
+      "artist": {
+        "banner": "linear-gradient(rgb(20, 22, 31), rgb(8, 9, 12))",
+        "avatarCorner": "50%"
+      },
+      "mode": {
+        "focusApplied": true,
+        "recommendationsVisible": false,
+        "commentsVisible": false,
+        "helpVisible": false,
+        "legalVisible": true,
+        "footerToDock": 74
+      }
+    },
+    {
+      "release": "5.1",
+      "width": 390,
+      "height": 720,
+      "os": "light",
+      "track": {
+        "colorScheme": "light",
+        "width": 390,
+        "scrollWidth": 390,
+        "dockHeight": 89,
+        "maxScroll": 87,
+        "heroGap": 0,
+        "controls": 12,
+        "targets": [
+          {
+            "label": "Назад",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Воспроизвести",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Вперёд",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Перемешать",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Повтор",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Позиция",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Громкость",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Обложка",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__titleLink",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "playbackSoundBadge__artist",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Нравится",
+            "allFit": true,
+            "centerHit": true
+          },
+          {
+            "label": "Очередь",
+            "allFit": true,
+            "centerHit": true
+          }
+        ]
+      },
+      "artist": {
+        "banner": "linear-gradient(122deg, rgb(69, 102, 116), rgb(73, 102, 83) 54%, rgb(154, 140, 106))",
+        "avatarCorner": "50%"
+      },
+      "mode": {
+        "focusApplied": true,
+        "recommendationsVisible": false,
+        "commentsVisible": false,
+        "helpVisible": true,
+        "legalVisible": true,
+        "footerToDock": 1
+      }
+    }
+  ],
+  "perf": [
+    {
+      "release": "5.0.3",
+      "pushes": {
+        "ms": 31.600000000558794,
+        "documentAll": 384,
+        "elementAll": 0
+      },
+      "burst": {
+        "documentAll": 0,
+        "elementAll": 2650,
+        "marked": 60
+      }
+    },
+    {
+      "release": "5.1",
+      "pushes": {
+        "ms": 0.19999999925494194,
+        "documentAll": 0,
+        "elementAll": 0
+      },
+      "burst": {
+        "documentAll": 0,
+        "elementAll": 9,
+        "marked": 60
+      }
+    },
+    {
+      "release": "5.1",
+      "pushes": {
+        "ms": 0.20000000018626451,
+        "documentAll": 0,
+        "elementAll": 0
+      },
+      "burst": {
+        "documentAll": 0,
+        "elementAll": 9,
+        "marked": 60
+      }
+    },
+    {
+      "release": "5.0.3",
+      "pushes": {
+        "ms": 31.299999999813735,
+        "documentAll": 384,
+        "elementAll": 0
+      },
+      "burst": {
+        "documentAll": 0,
+        "elementAll": 2650,
+        "marked": 60
+      }
+    },
+    {
+      "release": "5.0.3",
+      "pushes": {
+        "ms": 35.700000000186265,
+        "documentAll": 384,
+        "elementAll": 0
+      },
+      "burst": {
+        "documentAll": 0,
+        "elementAll": 2650,
+        "marked": 60
+      }
+    },
+    {
+      "release": "5.1",
+      "pushes": {
+        "ms": 0.599999999627471,
+        "documentAll": 0,
+        "elementAll": 0
+      },
+      "burst": {
+        "documentAll": 0,
+        "elementAll": 9,
+        "marked": 60
+      }
+    },
+    {
+      "release": "5.1",
+      "pushes": {
+        "ms": 0.19999999925494194,
+        "documentAll": 0,
+        "elementAll": 0
+      },
+      "burst": {
+        "documentAll": 0,
+        "elementAll": 9,
+        "marked": 60
+      }
+    },
+    {
+      "release": "5.0.3",
+      "pushes": {
+        "ms": 58.60000000055879,
+        "documentAll": 384,
+        "elementAll": 0
+      },
+      "burst": {
+        "documentAll": 0,
+        "elementAll": 2650,
+        "marked": 60
+      }
+    },
+    {
+      "release": "5.0.3",
+      "pushes": {
+        "ms": 38.09999999962747,
+        "documentAll": 384,
+        "elementAll": 0
+      },
+      "burst": {
+        "documentAll": 0,
+        "elementAll": 2650,
+        "marked": 60
+      }
+    },
+    {
+      "release": "5.1",
+      "pushes": {
+        "ms": 0.20000000018626451,
+        "documentAll": 0,
+        "elementAll": 0
+      },
+      "burst": {
+        "documentAll": 0,
+        "elementAll": 9,
+        "marked": 60
+      }
+    }
+  ]
+}

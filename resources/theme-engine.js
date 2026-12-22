@@ -1,7 +1,13 @@
 (() => {
   'use strict';
 
-  // DieCloude — theme engine
+  // Do not modify sign-in providers, other websites, or embedded frames.
+  // Local file URLs are supported for the offline design fixtures.
+  const { protocol, hostname } = window.location;
+  if (window !== window.top || !(protocol === 'file:' ||
+      (protocol === 'https:' && ['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(hostname)))) return;
+
+  // DieCloud — shared theme engine
   // Тегирование + MutationObserver + один <style> + перехват Audio + громкость + горячие клавиши.
 
   const initial = __SETTINGS__;
@@ -41,8 +47,7 @@
     },
     observer: null,
     timer: 0,
-    frame: 0,
-    pendingNodes: []
+    pendingNodes: new Set()
   };
 
   function persistVolumeLocal(volume, muted) {
@@ -53,10 +58,9 @@
   }
 
   const selectors = {
-    header: '.header, header[role="banner"]',
+    header: 'header.header, header[role="banner"], #app > .header',
     // ВАЖНО: Никаких [class*="playControls"], чтобы не тегировать дочерние элементы .playControls__*!
-    player: 'section.playControls, div.playControls:not([class*="playControls__"]), .playControls:not(.playControls *), [data-testid="play-controls"]',
-    playerBar: '.playControls, [data-testid="play-controls"]',
+    player: '.playControls, [data-testid="play-controls"]',
     artwork: [
       '.sound__coverArt',
       '.trackItem__artwork',
@@ -76,7 +80,7 @@
       '.searchItem',
       '.visualSound'
     ].join(','),
-    rightRail: '.stream__right, .sidebarModule, .relatedSounds, aside',
+    rightRail: '.stream__right, .sidebarModule, .relatedSounds, .l-sidebar-right',
     comments: '.commentsList, [class*="commentsList"]',
     promos: '.header__goUpsell, .premiumNudge, .adsBox, [class*="upsell" i], [class*="promo" i], [class*="promoted" i], [class*="premium-nudge" i]',
     ads: [
@@ -102,1172 +106,404 @@
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `
+      /* Shared studio surfaces. Do not replace SoundCloud's controls, imagery,
+         routes, accessible names or event handlers. Unrecognised layouts stay native. */
       :root {
-        --dc-bg: #08090c;
-        --dc-surface: #0e1015;
-        --dc-surface-2: #14161f;
-        --dc-text: #f5f5f7;
-        --dc-muted: #8e919d;
-        --dc-line: rgba(255,255,255,.07);
-        --dc-line-strong: rgba(255,255,255,.14);
-        --dc-radius: 14px;
-        --dc-fast: 160ms cubic-bezier(.2,.8,.2,1);
-        /* Акцент темы. По умолчанию — белый монохром; темы ниже его переопределяют. */
-        --dc-accent: #ffffff;
-        --dc-accent-soft: rgba(255,255,255,.09);
-        --dc-accent-border: rgba(255,255,255,.32);
-        --dc-glass: rgba(255,255,255,.04);
+        --dc-bg: #10151d; --dc-panel: #1b222d; --dc-raised: #252c38;
+        --dc-fg: #f2f4f7; --dc-muted: #b0bccb; --dc-line: #394454;
+        --dc-on-art: #fbfcff; --dc-scrim: #182333;
+        --dc-focus-ring: #8fbdff; --dc-accent: #e5ebf2; --dc-wash: #303a48;
+        --dc-shadow: 0 8px 28px rgba(0,0,0,.18);
+        --dc-glass-header: rgba(35,48,66,.84); --dc-glass-menu: rgba(29,41,58,.89);
+        --dc-glass-muted: #e1eaf7; --dc-glass-ink: #f5f8fe;
+        --dc-glass-rim: rgba(191,218,247,.37); --dc-glass-specular: rgba(228,245,255,.71);
+        --dc-glass-bloom: rgba(172,209,252,.23); --dc-glass-depth: rgba(7,15,30,.28);
+        --dc-glass-on-image: rgba(12,25,43,.71); --dc-glass-image-rim: rgba(235,247,255,.48);
+        --dc-dock: #1b222d; --dc-dock-edge: #465161;
+        --dc-control: 36px; --dc-step: 6px; --dc-radius: 12px;
+        --dc-time: 140ms; --dc-gutter: clamp(12px,2vw,28px);
       }
-      html.dc-accent-amber {
-        --dc-accent: #e8a33d;
-        --dc-accent-soft: rgba(232,163,61,.14);
-        --dc-accent-border: rgba(232,163,61,.45);
+      html.dc-light {
+        --dc-bg: #f6f8fa; --dc-panel: #fff; --dc-raised: #e6ebf1;
+        --dc-fg: #182333; --dc-muted: #47596c; --dc-line: #c8d1dc;
+        --dc-focus-ring: #245d9e; --dc-accent: #24384c; --dc-wash: #e4eaf0;
+        --dc-shadow: 0 8px 28px rgba(29,46,66,.09);
+        --dc-glass-header: rgba(235,244,255,.84); --dc-glass-menu: rgba(245,250,255,.89);
+        --dc-glass-muted: #334c64; --dc-glass-ink: #182c43;
+        --dc-glass-rim: rgba(77,109,148,.36); --dc-glass-specular: rgba(255,255,255,.99);
+        --dc-glass-bloom: rgba(255,255,255,.69); --dc-glass-depth: rgba(105,147,194,.16);
+        --dc-dock: #f8fafc; --dc-dock-edge: #c1ccd9;
       }
-      html.dc-accent-blue {
-        --dc-accent: #4f8cff;
-        --dc-accent-soft: rgba(79,140,255,.16);
-        --dc-accent-border: rgba(79,140,255,.5);
+      html.dc-accent-amber { --dc-accent: #ffc37a; }
+      html.dc-light.dc-accent-amber { --dc-accent: #864a0b; }
+      html.dc-accent-blue { --dc-accent: #9bc6ff; }
+      html.dc-light.dc-accent-blue { --dc-accent: #235c9e; }
+
+      html.dc-modern { color-scheme: dark; background-color: var(--dc-bg) !important; }
+      html.dc-modern.dc-light { color-scheme: light; }
+      html.dc-modern body, html.dc-modern #app,
+      html.dc-modern :is(.l-content,.l-main,.l-sidebar-right,.l-fluid-fixed,.l-inner-fullwidth) {
+        background-color: var(--dc-bg) !important; color: var(--dc-fg) !important;
+      }
+      html.dc-modern #app, html.dc-modern :is(.l-container,.l-content,.l-fluid-fixed,.l-main) {
+        min-width: 0 !important; box-sizing: border-box;
+      }
+      html.dc-modern .l-container { max-width: 100% !important; }
+      /* One measured inset for a real player, not a footer or a 120px
+         pseudo-element on every nested scroll list. */
+      html.dc-modern {
+        scroll-padding-block-start: var(--dc-header-height,0px);
+        scroll-padding-block-end: var(--dc-player-height,0px);
+      }
+      html.dc-modern:has([data-dc-playerbar]) body {
+        padding-block-end: var(--dc-player-height,0px) !important;
       }
 
-      html.dc-modern { color-scheme: dark; background: var(--dc-bg) !important; }
-      html.dc-modern body,
-      html.dc-modern #app,
-      html.dc-modern .l-container,
-      html.dc-modern .l-content,
-      html.dc-modern .l-fluid-fixed,
-      html.dc-modern .l-inner-fullwidth,
-      html.dc-modern main {
-        background: var(--dc-bg) !important;
-        color: var(--dc-text) !important;
+      /* The site already offsets the document for its fixed header. Do NOT
+         hard-code another top offset, header height, position or clipping. */
+      html.dc-modern [data-dc-header] {
+        box-sizing: border-box; background-color: var(--dc-panel) !important;
+        border-block-end: 1px solid var(--dc-line) !important;
       }
-      /* Отступ снизу для страниц SoundCloud (только внутри #content / main, НЕ трогая шапку и плеер!) */
-      html.dc-modern #content,
-      html.dc-modern main,
-      html.dc-modern #content .l-container,
-      html.dc-modern #content .l-content,
-      html.dc-modern .userMain,
-      html.dc-modern div.collection,
-      html.dc-modern .collection,
-      html.dc-modern .collection__section,
-      html.dc-modern .collection__likesSection,
-      html.dc-modern .collection__userStream,
-      html.dc-modern .lazyLoadingList,
-      html.dc-modern .stream {
-        padding-bottom: 120px !important;
-        box-sizing: border-box !important;
+      html.dc-modern [data-dc-header] :is(.l-container,.header__inner) {
+        background-color: transparent !important; min-width: 0; max-width: 100%;
+      }
+      html.dc-modern [data-dc-header] :is(.header__link,.header__navMenu a) { color: var(--dc-muted) !important; }
+      html.dc-modern [data-dc-header] :is(a:hover,a.selected,a[aria-current="page"]) { color: var(--dc-fg) !important; }
+      html.dc-modern [data-dc-header] :is(a.selected,a[aria-current="page"]) { box-shadow: inset 0 -2px var(--dc-accent); }
+      html.dc-modern :is(.headerSearch__input,.collectionSection__filterText input) {
+        box-sizing: border-box; min-width: 0 !important; max-width: 100% !important;
+        background-color: var(--dc-raised) !important; color: var(--dc-fg) !important;
+        border: 1px solid var(--dc-line) !important; border-radius: 9px !important;
+      }
+      html.dc-modern :is(.headerSearch__input,.collectionSection__filterText input)::placeholder { color: var(--dc-muted); opacity: 1; }
+      html.dc-modern :is(.g-tabs,.collectionNav,.collection__nav) {
+        max-width: 100%; box-sizing: border-box; border-block-end: 1px solid var(--dc-line) !important;
+      }
+      html.dc-modern :is(.g-tabs__link,.g-tabs-link,.collectionNav__item a) {
+        display: inline-flex; align-items: center; min-block-size: 36px;
+        color: var(--dc-muted) !important; border-block-end: 2px solid transparent !important;
+      }
+      html.dc-modern :is(.g-tabs__link,.g-tabs-link,.collectionNav__item a):is(.active,[aria-current="page"],[aria-selected="true"]) {
+        color: var(--dc-fg) !important; border-block-end-color: var(--dc-accent) !important;
+      }
+      html.dc-modern :is(.collectionSection__top,.listDisplayToggle,.listDisplayToggle__options) {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      }
+      html.dc-modern .collectionSection__top { justify-content: space-between; padding-block: 8px; }
+      html.dc-modern :is(.collectionSection__subHeading,.listDisplayToggle__title,.sc-text-light,.sc-link-light,
+         .soundTitle__username,.trackItem__username,.userInfo__stats a) { color: var(--dc-muted) !important; }
+      html.dc-modern :is(.soundTitle__title,.trackItem__trackTitle,.soundBadge__titleLink,.trackList__title,
+         .soundTitle__title a,.userInfo__stats .infoStats__value,.collection__title) { color: var(--dc-fg) !important; }
+      html.dc-modern .l-content :is(.sc-link-dark,.sc-text-c-primary,.soundBadge__usernameLink,.commentItem__username) { color: var(--dc-fg) !important; }
+      html.dc-modern .l-content :is(.sc-link-medium,.sc-text-c-secondary,.commentItem__timestamp) { color: var(--dc-muted) !important; }
+      html.dc-modern :is(.trackItem,.trackList__item,.searchItem,.sound,.soundBadge) {
+        border-radius: 8px; transition: background-color var(--dc-time) ease;
+      }
+      html.dc-modern :is(.trackItem,.trackList__item,.searchItem,.sound,.soundBadge):focus-within {
+        background-color: var(--dc-wash);
+      }
+      @media (hover: hover) {
+        html.dc-modern :is(.trackItem,.trackList__item,.searchItem,.sound,.soundBadge):hover {
+          background-color: var(--dc-wash);
+        }
+      }
+      html.dc-modern :is(.trackItem,.trackList__item,.soundList__item):is(.playing,[aria-current="true"]) {
+        background-color: var(--dc-wash) !important; box-shadow: inset 3px 0 var(--dc-accent); transition: none;
+      }
+      html.dc-modern :is(.dropdownMenu,.popover,.modal__modal,.toast,[role="menu"],[role="dialog"]) {
+        background-color: var(--dc-panel) !important; color: var(--dc-fg) !important;
+        border: 1px solid var(--dc-line); border-radius: var(--dc-radius); box-shadow: var(--dc-shadow);
+      }
+      html.dc-modern :is(.dropdownMenu,[role="menu"]) :is(a,button,[role="menuitem"]) { color: var(--dc-fg) !important; }
+      html.dc-modern :is(.soundActions,.userActions,.listDisplayToggle,.listenEngagement,.profileHeaderInfo__actions) .sc-button:not(.sc-button-cta):not(.sc-button-primary) {
+        background-color: var(--dc-panel) !important; color: var(--dc-fg) !important;
+        border: 1px solid var(--dc-line) !important; border-radius: 8px;
+      }
+      html.dc-modern :is(.soundActions,.userActions,.listDisplayToggle,.listenEngagement) .sc-button:is(.sc-button-selected,[aria-pressed="true"]) {
+        box-shadow: inset 0 0 0 1px var(--dc-accent);
       }
 
-      /* Физический нескладывающийся распорный элемент (spacer) в конце любого Grid и Flex списка треков */
-      html.dc-modern .lazyLoadingList__list::after,
-      html.dc-modern .badgeList::after,
-      html.dc-modern .soundBadgeList::after,
-      html.dc-modern .stream__list::after,
-      html.dc-modern .searchList::after,
-      html.dc-modern .collection__likesSection::after,
-      html.dc-modern .collection__userStream::after,
-      html.dc-modern .userStream__list::after,
-      html.dc-modern .trackList__list::after {
-        content: "" !important;
-        display: block !important;
-        width: 100% !important;
-        height: 120px !important;
-        min-height: 120px !important;
-        flex: 0 0 100% !important;
-        flex-basis: 100% !important;
-        grid-column: 1 / -1 !important;
-        pointer-events: none !important;
-        background: transparent !important;
+      /* Track and artist pages: the user's uploaded banner, image URLs and
+         waveforms are left intact. Opaque text labels give contrast on any photo. */
+      html.dc-modern :is(.fullListenHero,.soundHero,.profileHeader) {
+        background-color: var(--dc-panel) !important; border-radius: 0 0 var(--dc-radius) var(--dc-radius);
+        box-shadow: inset 0 -1px var(--dc-line);
       }
-      /* Гарантированное скрытие вспомогательного текста скринридеров */
-      html.dc-modern .sc-visuallyhidden,
-      html.dc-modern [class*="visuallyhidden" i] {
-        position: absolute !important;
-        width: 1px !important;
-        height: 1px !important;
-        padding: 0 !important;
-        margin: -1px !important;
-        overflow: hidden !important;
-        clip: rect(0, 0, 0, 0) !important;
-        white-space: nowrap !important;
+      html.dc-modern :is(#content,.l-content):has(:is(.fullListenHero,.profileHeader,.soundHero)) .l-top:empty {
+        display: none !important;
+      }
+      html.dc-modern :is(.listen__header,.userInfo) > :is(.fullListenHero,.soundHero,.profileHeader) { margin-block-start: 0 !important; }
+      html.dc-modern :is(.fullListenHero,.soundHero) :is(.soundTitle__title,.soundTitle__username),
+      html.dc-modern .profileHeaderInfo :is(.profileHeaderInfo__userName,.profileHeaderInfo__additional) {
+        background-color: var(--dc-scrim) !important; color: var(--dc-on-art) !important;
+        box-decoration-break: clone; -webkit-box-decoration-break: clone;
+        border-radius: 6px; padding: .12em .36em; box-sizing: border-box; max-inline-size: 100%;
+      }
+      html.dc-modern :is(.fullListenHero,.soundHero) :is(.soundTitle__title,.soundTitle__title a),
+      html.dc-modern .profileHeaderInfo :is(.profileHeaderInfo__userName,.profileHeaderInfo__userName a) {
+        font-size: clamp(1.25rem,2.35vw,2rem); line-height: 1.22; font-weight: 650;
+        white-space: normal !important; overflow-wrap: anywhere; color: var(--dc-on-art) !important;
+      }
+      html.dc-modern :is(.fullListenHero,.soundHero) .soundTitle__username a,
+      html.dc-modern .profileHeaderInfo .profileHeaderInfo__additional a { color: var(--dc-on-art) !important; }
+      html.dc-modern .profileHeaderInfo__additional:empty { display: none; }
+      html.dc-modern .profileHeaderInfo__content { min-inline-size: 0; }
+      html.dc-modern :is(.profileHeaderInfo__avatar,.profileHeaderInfo__avatar .sc-artwork) {
+        border-radius: 50% !important; box-shadow: 0 0 0 2px rgba(255,255,255,.72);
+      }
+      html.dc-modern .userInfo__stats {
+        box-sizing: border-box; min-width: 0; padding: 12px clamp(10px,2vw,18px);
+        background-color: var(--dc-panel) !important; border: 1px solid var(--dc-line); border-radius: var(--dc-radius);
+      }
+      html.dc-modern .infoStats__stat { border-color: var(--dc-line) !important; }
+      html.dc-modern .infoStats__value { color: var(--dc-fg) !important; font-variant-numeric: tabular-nums; }
+
+      /* The dock is deliberately opaque: no full-window blur, ghost overlay or
+         focus-trapping replacement buttons. Only the top-level player is fixed. */
+      html.dc-modern [data-dc-playerbar] {
+        position: fixed !important; inset-inline: 0 !important; inset-block-end: 0 !important;
+        inline-size: auto !important; min-inline-size: 0 !important; block-size: auto !important;
+        box-sizing: border-box !important; padding-block-end: env(safe-area-inset-bottom,0px);
+        background: var(--dc-dock) !important; color: var(--dc-fg) !important;
+        border-block-start: 1px solid var(--dc-dock-edge) !important; box-shadow: 0 -4px 18px rgba(20,27,36,.10);
+      }
+      html.dc-modern [data-dc-playerbar] :is(.playControls__inner,.playControls__wrapper,.playControls__elements) {
+        position: relative !important; box-sizing: border-box !important; height: auto !important;
+        min-width: 0 !important; max-width: 100% !important; background-color: transparent !important;
         border: 0 !important;
       }
-
-      /* Верхняя панель SoundCloud — тёмная матовая шапка строго 46px */
-      html.dc-modern [data-dc-header],
-      html.dc-modern header[role="banner"],
-      html.dc-modern .header {
-        position: fixed !important;
-        top: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        height: 46px !important;
-        max-height: 46px !important;
-        overflow: hidden !important;
-        background-color: rgba(14, 16, 21, 0.95) !important;
-        -webkit-backdrop-filter: blur(20px) !important;
-        backdrop-filter: blur(20px) !important;
-        border-bottom: 1px solid var(--dc-line) !important;
-        box-shadow: 0 4px 16px rgba(0,0,0,.3) !important;
-        z-index: 9999 !important;
-        box-sizing: border-box !important;
+      html.dc-modern [data-dc-playerbar] .playControls__inner {
+        width: 100% !important; min-height: 56px !important; background: var(--dc-dock) !important;
       }
-
-      /* Защита шапки: header__inner не должен растягиваться и свисать черной полосой */
-      html.dc-modern .header__inner,
-      html.dc-modern .header .l-container,
-      html.dc-modern header .l-container,
-      html.dc-modern [data-dc-header] .l-container {
-        height: 46px !important;
-        max-height: 46px !important;
-        padding-top: 0 !important;
-        padding-bottom: 0 !important;
-        margin-top: 0 !important;
-        margin-bottom: 0 !important;
-        background: transparent !important;
-        background-color: transparent !important;
-        box-sizing: border-box !important;
-        overflow: visible !important;
+      html.dc-modern [data-dc-playerbar] .playControls__bg {
+        pointer-events: none; background: var(--dc-dock) !important; border: 0 !important;
       }
-
-      /* Контейнер страницы: фиксированные 46px сверху под шапку */
-      html.dc-modern .l-container.l-content,
-      html.dc-modern #app > .l-container {
-        padding-top: 46px !important;
-        margin-top: 0 !important;
-        box-sizing: border-box !important;
+      html.dc-modern [data-dc-playerbar] .playControls__wrapper {
+        width: min(100%,1400px) !important; margin-inline: auto !important; padding-inline: var(--dc-gutter) !important;
       }
-
-      /* Внутри #content верхний отступ НЕ задваиваем */
-      html.dc-modern #content {
-        padding-top: 0 !important;
-        margin-top: 0 !important;
-        box-sizing: border-box !important;
+      html.dc-modern [data-dc-playerbar] .playControls__elements {
+        display: flex !important; align-items: center !important; gap: var(--dc-step) !important;
+        min-height: 56px; padding-block: 5px;
       }
-
-      /* Навигация библиотеки (Overview, Likes, Playlists...) — ровно под шапкой, без лишних пустот */
-      html.dc-modern .l-nav,
-      html.dc-modern .l-collection > .l-nav {
-        margin-top: 6px !important;
-        margin-bottom: 8px !important;
-        padding-top: 0 !important;
-        padding-bottom: 0 !important;
+      html.dc-modern [data-dc-playerbar] .playControls__elements > * {
+        float: none !important; min-inline-size: 0; margin-inline: 0 !important;
       }
-
-      html.dc-modern .collectionNav,
-      html.dc-modern .collection__nav,
-      html.dc-modern .g-tabs {
-        display: block !important;
-        height: auto !important;
-        min-height: 40px !important;
-        margin-top: 0 !important;
-        margin-bottom: 8px !important;
-        padding-top: 0 !important;
-        padding-bottom: 0 !important;
-        overflow: visible !important;
-        border-bottom: 1px solid var(--dc-line) !important;
+      html.dc-modern [data-dc-playerbar] :is(.playControls__buttons,.playbackSoundBadge,.playbackSoundBadge__actions,.playbackTimeline) {
+        display: flex; align-items: center; gap: var(--dc-step); min-width: 0; box-sizing: border-box;
       }
-
-      html.dc-modern .g-tabs__item,
-      html.dc-modern .collectionNav__item {
-        display: inline-block !important;
-        margin-right: 20px !important;
-        vertical-align: middle !important;
+      html.dc-modern [data-dc-playerbar] :is(button.playControls__control,.playControls__buttons button,.volume__button,.playbackSoundBadge__actions button) {
+        flex-shrink: 0; min-inline-size: var(--dc-control); min-block-size: var(--dc-control);
+        box-sizing: border-box; border-radius: 7px; color: var(--dc-fg);
       }
-
-      html.dc-modern .g-tabs__link,
-      html.dc-modern .g-tabs-link {
-        display: inline-block !important;
-        padding: 6px 2px 10px 2px !important;
-        font-size: 14px !important;
-        font-weight: 600 !important;
-        color: var(--dc-muted) !important;
-        text-decoration: none !important;
-        border-bottom: 2px solid transparent !important;
-        transition: color var(--dc-fast), border-color var(--dc-fast) !important;
+      html.dc-modern [data-dc-playerbar] :is(.playControls__control,.volume__button,.playbackSoundBadge__actions button):hover {
+        background-color: var(--dc-wash);
       }
-
-      html.dc-modern .g-tabs__link.active,
-      html.dc-modern .g-tabs__link:hover,
-      html.dc-modern .g-tabs-link.active,
-      html.dc-modern .g-tabs-link:hover {
-        color: var(--dc-text) !important;
-        border-bottom-color: var(--dc-accent) !important;
+      html.dc-modern [data-dc-playerbar] :is([aria-pressed="true"],[aria-checked="true"],.sc-button-selected,
+         .shuffleControl.m-shuffling,.repeatControl.m-one,.repeatControl.m-all) {
+        color: var(--dc-accent) !important; box-shadow: inset 0 -2px var(--dc-accent);
       }
-
-      /* Панель управления и фильтрации треков в библиотеке (collectionSection__top) */
-      html.dc-modern .collectionSection__top {
-        display: flex !important;
-        align-items: center !important;
-        justify-content: space-between !important;
-        height: auto !important;
-        min-height: 36px !important;
-        margin-top: 4px !important;
-        margin-bottom: 8px !important;
-        padding: 0 4px !important;
-        background: transparent !important;
-        border: none !important;
-        box-sizing: border-box !important;
-        visibility: visible !important;
-        opacity: 1 !important;
+      html.dc-modern [data-dc-playerbar] :is(.playControls__timeline,.playControls__elements > .playbackTimeline) {
+        flex: 1 1 165px !important; min-width: 80px !important;
       }
-
-      /* Подзаголовок страницы («Hear the tracks you’ve liked:») */
-      html.dc-modern .collectionSection__subHeading {
-        font-size: 14px !important;
-        font-weight: 600 !important;
-        color: var(--dc-muted) !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        line-height: 1.2 !important;
+      html.dc-modern [data-dc-playerbar] .playControls__volume { position: relative; flex: 0 0 auto; }
+      html.dc-modern [data-dc-playerbar] .playControls__soundBadge { flex: 0 1 clamp(210px,27vw,370px) !important; }
+      html.dc-modern [data-dc-playerbar] .playbackSoundBadge__titleContextContainer {
+        flex: 1 1 0%; min-width: 0 !important;
       }
-
-      html.dc-modern .collectionSection__flexFill {
-        flex: 1 1 auto !important;
+      html.dc-modern [data-dc-playerbar] :is(.playbackSoundBadge__title,.playbackSoundBadge__titleLink,.playbackSoundBadge__lightLink,.playbackSoundBadge__artist) {
+        max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
-
-      /* Переключатель вида (Сетка / Список) */
-      html.dc-modern .listDisplayToggle {
-        display: inline-flex !important;
-        align-items: center !important;
-        gap: 6px !important;
+      html.dc-modern [data-dc-playerbar] :is(.playbackSoundBadge__title,.playbackSoundBadge__titleLink) {
+        color: var(--dc-fg) !important; font-weight: 600;
       }
-
-      html.dc-modern .listDisplayToggle__title {
-        font-size: 13px !important;
-        color: var(--dc-muted) !important;
-        margin-right: 6px !important;
+      html.dc-modern [data-dc-playerbar] :is(.playbackSoundBadge__lightLink,.playbackSoundBadge__artist,.playbackTimeline__timePassed,.playbackTimeline__duration) {
+        color: var(--dc-muted) !important; font-variant-numeric: tabular-nums;
       }
-
-      html.dc-modern .listDisplayToggle__options {
-        display: inline-flex !important;
-        align-items: center !important;
-        gap: 4px !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        list-style: none !important;
-      }
-
-      html.dc-modern .listDisplayToggle button,
-      html.dc-modern .listDisplayToggle .sc-button {
-        background: rgba(255, 255, 255, 0.05) !important;
-        border: 1px solid var(--dc-line) !important;
-        border-radius: 8px !important;
-        color: var(--dc-muted) !important;
-        padding: 4px 6px !important;
-        height: 28px !important;
-        width: 28px !important;
-        box-sizing: border-box !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        transition: background-color var(--dc-fast), color var(--dc-fast), border-color var(--dc-fast) !important;
-      }
-
-      html.dc-modern .listDisplayToggle button:hover,
-      html.dc-modern .listDisplayToggle button.sc-button-selected {
-        background: rgba(255, 255, 255, 0.12) !important;
-        color: var(--dc-text) !important;
-        border-color: var(--dc-line-strong) !important;
-      }
-
-      /* Фильтр / Поиск в коллекции */
-      html.dc-modern .collectionSection__filters {
-        display: inline-flex !important;
-        align-items: center !important;
-        margin-left: 12px !important;
-      }
-
-      html.dc-modern .collectionSection__filterText,
-      html.dc-modern .collectionSection__filterText .textfield {
-        margin: 0 !important;
-        padding: 0 !important;
-      }
-
-      html.dc-modern .collectionSection__filterText .textfield__inputWrapper {
-        position: relative !important;
-        display: inline-flex !important;
-        align-items: center !important;
-      }
-
-      html.dc-modern .collectionSection__filterText input.textfield__input,
-      html.dc-modern .collectionSection__filterText input[type="text"],
-      html.dc-modern .collectionSection__filterText input[type="search"] {
-        background: rgba(255, 255, 255, 0.05) !important;
-        border: 1px solid var(--dc-line) !important;
-        border-radius: 18px !important;
-        color: var(--dc-text) !important;
-        font-size: 13px !important;
-        padding: 4px 28px 4px 12px !important;
-        height: 30px !important;
-        min-width: 180px !important;
-        box-sizing: border-box !important;
-        transition: border-color var(--dc-fast), background-color var(--dc-fast), box-shadow var(--dc-fast) !important;
-      }
-
-      html.dc-modern .collectionSection__filterText input.textfield__input:focus,
-      html.dc-modern .collectionSection__filterText input[type="text"]:focus,
-      html.dc-modern .collectionSection__filterText input[type="search"]:focus {
-        background: rgba(255, 255, 255, 0.09) !important;
-        border-color: var(--dc-accent-border) !important;
-        box-shadow: 0 0 0 3px var(--dc-accent-soft) !important;
-        color: var(--dc-text) !important;
-        outline: none !important;
-      }
-
-      html.dc-modern .collectionSection__filterText .textfield__clearContainer {
-        position: absolute !important;
-        right: 8px !important;
-        top: 50% !important;
-        transform: translateY(-50%) !important;
-        cursor: pointer !important;
-        color: var(--dc-muted) !important;
-      }
-
-      html.dc-modern .collectionSection__filterText .textfield__clearContainer:hover {
-        color: var(--dc-text) !important;
-      }
-
-      /* Сброс лишних служебных заголовков и пустот */
-      html.dc-modern .l-collection-top,
-      html.dc-modern .l-top:empty {
-        display: none !important;
-        height: 0 !important;
-        min-height: 0 !important;
-        padding: 0 !important;
-        margin: 0 !important;
-        border: none !important;
-      }
-
-      html.dc-modern .collectionSection__list,
-      html.dc-modern .collection .lazyLoadingList,
-      html.dc-modern .collection .badgeList {
-        padding-top: 0 !important;
-        margin-top: 8px !important;
-      }
-
-      html.dc-modern .headerSearch__input,
-      html.dc-modern input[type="search"],
-      html.dc-modern input[type="text"] {
-        background: rgba(255,255,255,.05) !important;
-        border: 1px solid var(--dc-line) !important;
-        border-radius: 20px !important;
-        color: var(--dc-text) !important;
-        font-size: 13px !important;
-        padding: 6px 14px !important;
-        box-shadow: none !important;
-        transition: border-color var(--dc-fast), background-color var(--dc-fast) !important;
-      }
-      html.dc-modern .headerSearch__input:focus,
-      html.dc-modern input[type="search"]:focus,
-      html.dc-modern input[type="text"]:focus {
-        border-color: var(--dc-accent-border) !important;
-        background: rgba(255,255,255,.09) !important;
-        box-shadow: 0 0 0 3px var(--dc-accent-soft) !important;
-      }
-
-      /* Навигация в шапке */
-      html.dc-modern .header__navMenu a,
-      html.dc-modern .header__link {
-        color: var(--dc-muted) !important;
-        font-weight: 500 !important;
-        transition: color var(--dc-fast) !important;
-      }
-      html.dc-modern .header__navMenu a:hover,
-      html.dc-modern .header__link:hover {
-        color: var(--dc-text) !important;
-      }
-      html.dc-modern .header__navMenu a.selected {
-        color: var(--dc-text) !important;
-        border-bottom: 2px solid var(--dc-accent) !important;
-      }
-
-      html.dc-modern .sc-text-light,
-      html.dc-modern .sc-link-light,
-      html.dc-modern .soundTitle__username,
-      html.dc-modern .trackItem__username,
-      html.dc-modern .playbackSoundBadge__lightLink {
-        color: var(--dc-muted) !important;
-      }
-
-      /* Мягкая подсветка строк трек-листа при наведении */
-      html.dc-modern .trackList__item,
-      html.dc-modern .trackListItem {
-        border-radius: 8px !important;
-        transition: background-color var(--dc-fast) !important;
-      }
-      html.dc-modern .trackList__item:hover,
-      html.dc-modern .trackListItem:hover,
-      html.dc-modern .trackList__item:focus-within {
-        background-color: rgba(255,255,255,.04) !important;
-      }
-
-      /* Карточки с эффектом парения и мягкой тенью */
-      html.dc-modern .sound,
-      html.dc-modern .soundBadge,
-      html.dc-modern .searchItem {
-        border-radius: var(--dc-radius) !important;
-        transition: transform var(--dc-fast), box-shadow var(--dc-fast), background-color var(--dc-fast) !important;
-      }
-      html.dc-modern .sound:hover,
-      html.dc-modern .soundBadge:hover,
-      html.dc-modern .searchItem:hover {
-        background-color: rgba(255,255,255,.03) !important;
-        transform: translateY(-2px) !important;
-        box-shadow: 0 10px 28px rgba(0,0,0,.45) !important;
-      }
-
-      /* Дозаливка тёмным: всплывающие меню, диалоги, тосты, скроллбары */
-      html.dc-modern .dropdownMenu,
-      html.dc-modern [class*="dropdownMenu" i],
-      html.dc-modern [class*="popover" i],
-      html.dc-modern [role="menu"],
-      html.dc-modern [role="dialog"],
-      html.dc-modern [class*="modal" i],
-      html.dc-modern [class*="dialog" i],
-      html.dc-modern [class*="toast" i] {
-        background-color: var(--dc-surface-2) !important;
-        color: var(--dc-text) !important;
-        border: 1px solid var(--dc-line) !important;
-        border-radius: var(--dc-radius) !important;
-        box-shadow: 0 18px 48px rgba(0,0,0,.5) !important;
-      }
-      html.dc-modern .dropdownMenu *,
-      html.dc-modern [class*="dropdownMenu" i] *,
-      html.dc-modern [class*="popover" i] *,
-      html.dc-modern [role="menu"] *,
-      html.dc-modern [role="dialog"] *,
-      html.dc-modern [class*="modal" i] * {
-        color: var(--dc-text) !important;
-      }
-      html.dc-modern ::-webkit-scrollbar { width: 10px; height: 10px; }
-      html.dc-modern ::-webkit-scrollbar-track { background: transparent; }
-      html.dc-modern ::-webkit-scrollbar-thumb {
-        background-color: rgba(255,255,255,.14);
-        border-radius: 999px;
-        border: 2px solid transparent;
-        background-clip: padding-box;
-      }
-      html.dc-modern ::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,.24); }
-
-      /* Вторичные кнопки (не трогаем play/pause и кнопки плеера) */
-      html.dc-modern .sc-button:not(.sc-button-cta):not(.sc-button-primary):not([class*="playControls"]):not(.sc-button-play):not(.sc-button-pause):not(.playButton):not([class*="playButton" i]):not([class*="image__button" i]) {
-        background: var(--dc-surface-2) !important;
-        border: 1px solid var(--dc-line) !important;
-        color: var(--dc-text) !important;
-        border-radius: 8px !important;
-        transition: all var(--dc-fast) !important;
-      }
-      html.dc-modern .sc-button:not(.sc-button-cta):not(.sc-button-primary):not([class*="playControls"]):not(.sc-button-play):not(.sc-button-pause):not(.playButton):not([class*="playButton" i]):not([class*="image__button" i]):hover {
-        background: rgba(255,255,255,.06) !important;
-        border-color: var(--dc-line-strong) !important;
-      }
-
-      /* Вкладки профиля и навигации */
-      html.dc-modern .g-tabs__link,
-      html.dc-modern .g-tabs-link,
-      html.dc-modern [class*="profileTab"] {
-        color: var(--dc-muted) !important;
-        border-bottom-color: transparent !important;
-        transition: color var(--dc-fast), border-color var(--dc-fast) !important;
-      }
-      html.dc-modern .g-tabs__link.active,
-      html.dc-modern .g-tabs__link:hover,
-      html.dc-modern .g-tabs-link.active,
-      html.dc-modern .g-tabs-link:hover,
-      html.dc-modern [class*="profileTab"].active,
-      html.dc-modern [class*="profileTab"]:hover {
-        color: var(--dc-text) !important;
-        border-bottom-color: var(--dc-accent) !important;
-      }
-
-      /* Подсветка играющего трека в списках */
-      html.dc-modern .trackItem.playing,
-      html.dc-modern .trackList__item.playing,
-      html.dc-modern .soundList__item.playing {
-        background: linear-gradient(90deg, var(--dc-accent-soft), transparent 70%) !important;
-        border-left: 2px solid var(--dc-accent) !important;
-      }
-
-      /* Шапка профиля */
-      html.dc-modern .profileHeader {
-        background: linear-gradient(180deg, var(--dc-surface-2), var(--dc-bg)) !important;
-        border-bottom: 1px solid var(--dc-line) !important;
-      }
-
-      html.dc-modern .infoStats__value,
-      html.dc-modern [class*="infoStats"] {
-        color: var(--dc-text) !important;
-      }
-
-      html.dc-modern a:not(.sc-button):not([class*="playControls"]) {
-        color: var(--dc-muted) !important;
-        transition: color var(--dc-fast) !important;
-      }
-      html.dc-modern a:not(.sc-button):not([class*="playControls"]):hover {
-        color: var(--dc-text) !important;
-      }
-      html.dc-modern .soundTitle__title,
-      html.dc-modern .trackItem__trackTitle {
-        color: var(--dc-text) !important;
-      }
-
-      html.dc-modern .header .headerSearch input {
-        padding-right: 40px !important;
-        text-overflow: ellipsis;
-        box-sizing: border-box;
-      }
-      html.dc-modern .fullListenHero .soundTitle__username {
-        display:inline-block; margin-top:6px !important;
-        padding:2px 8px !important; line-height:1.35 !important;
-        border-radius:6px; background:#121520ba !important; color:#e4e7ef !important;
-      }
-      html.dc-modern .fullListenHero .soundTitle__title {
-        display:block; margin-bottom:6px !important; height:auto !important;
-        max-height:none !important; white-space:normal !important; overflow-wrap:anywhere;
-      }
-
-      /* ─────────────────────────────────────────────────────────────
-         МАТОВАЯ ПАНЕЛЬ ПЛЕЕРА (ТОЛЬКО корневой контейнер .playControls)
-         Никаких [class*="playControls"] — дочерние .playControls__*
-         не должны получать position: fixed и width: 100%!
-         ───────────────────────────────────────────────────────────── */
-      html.dc-modern section.playControls,
-      html.dc-modern div.playControls:not([class*="playControls__"]),
-      html.dc-modern .playControls:not(.playControls *),
-      html.dc-modern [data-dc-player],
-      html.dc-modern [data-dc-playerbar],
-      html.dc-modern [data-testid="play-controls"],
-      html.dc-modern section.playControls:hover,
-      html.dc-modern div.playControls:not([class*="playControls__"]):hover,
-      html.dc-modern .playControls:not(.playControls *):hover,
-      html.dc-modern [data-dc-player]:hover,
-      html.dc-modern [data-dc-playerbar]:hover {
-        position: fixed !important;
-        bottom: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        width: 100vw !important;
-        min-height: 56px !important;
-        height: 56px !important;
-        background-color: #111318 !important;
-        background: #111318 !important;
-        background-image: none !important;
-        border-top: 1px solid rgba(255, 255, 255, 0.09) !important;
-        box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.85) !important;
-        opacity: 1 !important;
-        z-index: 99990 !important;
-        isolation: isolate !important;
-      }
-
-      /* Дополнительная матовая заглушка под плеером от субпиксельных зазоров внизу окна */
-      html.dc-modern .playControls::after {
-        content: "" !important;
-        position: absolute !important;
-        left: 0 !important;
-        right: 0 !important;
-        bottom: -15px !important;
-        height: 20px !important;
-        background-color: #111318 !important;
-        background: #111318 !important;
-        z-index: -1 !important;
-        pointer-events: none !important;
-      }
-
-      html.dc-modern .playControls__inner,
-      html.dc-modern .playControls__bg,
-      html.dc-modern .playControls__wrapper {
-        background-color: #111318 !important;
-        background: #111318 !important;
-        background-image: none !important;
-        border-top: none !important;
-        opacity: 1 !important;
-      }
-
-      html.dc-modern .playControls > .playControls__bg,
-      html.dc-modern .playControls .playControls__bg {
-        position: absolute !important;
-        inset: 0 !important;
-        top: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        bottom: -15px !important;
-        width: 100% !important;
-        height: calc(100% + 15px) !important;
-        background-color: #111318 !important;
-        background: #111318 !important;
-        opacity: 1 !important;
-        z-index: 0 !important;
-        pointer-events: none !important;
-      }
-
-      html.dc-modern .playControls__wrapper {
-        position: relative !important;
-        z-index: 1 !important;
-        height: 100% !important;
-        max-width: 1320px !important;
-        margin: 0 auto !important;
-        padding: 0 16px !important;
-        box-sizing: border-box !important;
-      }
-
-      html.dc-modern .playControls__elements {
-        display: flex !important;
-        align-items: center !important;
-        height: 100% !important;
-        background: transparent !important;
-      }
-
-      html.dc-modern .playControls__buttons {
-        display: flex !important;
-        align-items: center !important;
-        gap: 8px !important;
-      }
-
-      /* Прозрачные обёртки внутренних элементов */
-      html.dc-modern .playControls__timeline,
-      html.dc-modern .playbackSoundBadge,
-      html.dc-modern .playbackSoundBadge__titleContextContainer,
-      html.dc-modern .playbackSoundBadge__actions {
-        background-color: transparent !important;
-        background: transparent !important;
-        background-image: none !important;
-      }
-
-      /* Кнопки управления плеером (skip, shuffle, repeat) */
-      html.dc-modern .playControls__buttons button:not([class*="playControls__play"]),
-      html.dc-modern .playControls [class*="skipControl"],
-      html.dc-modern .playControls [class*="shuffleControl"],
-      html.dc-modern .playControls [class*="repeatControl"] {
-        background-color: transparent !important;
-        background-image: none !important;
-        box-shadow: none !important;
-        border: none !important;
-        color: rgba(255, 255, 255, 0.72) !important;
-        opacity: 0.88 !important;
-        cursor: pointer !important;
-        transition: color var(--dc-fast), opacity var(--dc-fast), transform var(--dc-fast) !important;
-      }
-      html.dc-modern .playControls__buttons button:not([class*="playControls__play"]):hover,
-      html.dc-modern .playControls [class*="skipControl"]:hover,
-      html.dc-modern .playControls [class*="shuffleControl"]:hover,
-      html.dc-modern .playControls [class*="repeatControl"]:hover {
-        color: #ffffff !important;
-        opacity: 1 !important;
-        transform: scale(1.1) !important;
-      }
-      html.dc-modern .playControls__buttons button:not([class*="playControls__play"]) svg,
-      html.dc-modern .playControls [class*="skipControl"] svg,
-      html.dc-modern .playControls [class*="shuffleControl"] svg,
-      html.dc-modern .playControls [class*="repeatControl"] svg {
-        fill: currentColor !important;
-        transition: fill var(--dc-fast) !important;
-      }
-
-      /* Активные состояния shuffle / repeat */
-      html.dc-modern .playControls [class*="shuffleControl"][class*="active" i],
-      html.dc-modern .playControls [class*="shuffleControl"][class*="shuffling" i],
-      html.dc-modern .playControls [class*="shuffleControl"][aria-checked="true"],
-      html.dc-modern .playControls [class*="repeatControl"][class*="active" i],
-      html.dc-modern .playControls [class*="repeatControl"][class*="one" i],
-      html.dc-modern .playControls [class*="repeatControl"][class*="all" i],
-      html.dc-modern .playControls [class*="repeatControl"][aria-checked="true"] {
-        color: var(--dc-accent) !important;
-        opacity: 1 !important;
-        filter: drop-shadow(0 0 6px var(--dc-accent-soft)) !important;
-      }
-      html.dc-modern .playControls [class*="shuffleControl"][class*="active" i] svg,
-      html.dc-modern .playControls [class*="repeatControl"][class*="active" i] svg {
-        fill: var(--dc-accent) !important;
-      }
-
-      /* Нативная шкала времени */
-      html.dc-modern .playbackTimeline {
-        display: flex !important;
-        align-items: center !important;
-        gap: 12px !important;
-      }
-      html.dc-modern .playbackTimeline__timePassed,
-      html.dc-modern .playbackTimeline__duration {
-        font-size: 11px !important;
-        font-variant-numeric: tabular-nums !important;
-        color: var(--dc-muted) !important;
-        opacity: 0.9 !important;
-      }
-      html.dc-modern [data-dc-player] .playbackTimeline__progressBackground,
-      html.dc-modern [data-dc-playerbar] .playbackTimeline__progressBackground,
-      html.dc-modern footer .playbackTimeline__progressBackground {
-        background-color: rgba(255,255,255,.14) !important;
-        height: 4px !important;
-        border-radius: 999px !important;
-        transition: height 120ms ease !important;
-      }
-      html.dc-modern .playbackTimeline:hover .playbackTimeline__progressBackground {
-        height: 6px !important;
-      }
-      html.dc-modern [data-dc-player] .playbackTimeline__progressBar,
-      html.dc-modern [data-dc-playerbar] .playbackTimeline__progressBar,
-      html.dc-modern footer .playbackTimeline__progressBar,
-      html.dc-modern [data-dc-player] .playbackTimeline__progress,
-      html.dc-modern [data-dc-playerbar] .playbackTimeline__progress,
-      html.dc-modern footer .playbackTimeline__progress {
+      html.dc-modern [data-dc-playerbar] .playbackSoundBadge__actions { flex-shrink: 0; gap: 2px; }
+      html.dc-modern [data-dc-playerbar] .playbackSoundBadge__avatar { flex: 0 0 auto; }
+      html.dc-modern [data-dc-playerbar] :is(.playbackTimeline__progressBackground,.volume__sliderRange) { background-color: var(--dc-line) !important; }
+      html.dc-modern [data-dc-playerbar] :is(.playbackTimeline__progressBar,.volume__sliderProgress,.playbackTimeline__progressHandle,.volume__sliderHandle) {
         background-color: var(--dc-accent) !important;
-        border-radius: 999px !important;
-        box-shadow: 0 0 10px var(--dc-accent-soft) !important;
       }
-      html.dc-modern [data-dc-player] .playbackTimeline__progressHandle,
-      html.dc-modern [data-dc-playerbar] .playbackTimeline__progressHandle,
-      html.dc-modern footer .playbackTimeline__progressHandle {
-        background-color: #ffffff !important;
-        border: 2px solid #0e1015 !important;
-        border-radius: 50% !important;
-        box-shadow: 0 0 8px rgba(0,0,0,0.5) !important;
-        opacity: 0;
-        transition: opacity 120ms ease, transform 120ms ease !important;
-      }
-      html.dc-modern .playbackTimeline:hover .playbackTimeline__progressHandle {
-        opacity: 1 !important;
-        transform: scale(1.15) !important;
-      }
+      html.dc-modern [data-dc-playerbar] :is(.volume__sliderWrapper,.queue) { background-color: var(--dc-panel); }
 
-      /* Ползунок громкости */
-      html.dc-modern [data-dc-player] .volume__sliderRange,
-      html.dc-modern [data-dc-playerbar] .volume__sliderRange,
-      html.dc-modern footer .volume__sliderRange {
-        background-color: rgba(255,255,255,.14) !important;
-        height: 4px !important;
-        border-radius: 999px !important;
-      }
-      html.dc-modern [data-dc-player] .volume__sliderProgress,
-      html.dc-modern [data-dc-playerbar] .volume__sliderProgress,
-      html.dc-modern footer .volume__sliderProgress {
-        background-color: var(--dc-accent) !important;
-        border-radius: 999px !important;
-        box-shadow: 0 0 8px var(--dc-accent-soft) !important;
-      }
-      html.dc-modern [data-dc-player] .volume__sliderHandle,
-      html.dc-modern [data-dc-playerbar] .volume__sliderHandle,
-      html.dc-modern footer .volume__sliderHandle {
-        background-color: #ffffff !important;
-        border: 2px solid #0e1015 !important;
-        border-radius: 50% !important;
-        box-shadow: 0 0 6px rgba(0,0,0,0.5) !important;
-      }
-      html.dc-modern .volume__button {
-        color: var(--dc-muted) !important;
-        transition: color 140ms ease, transform 140ms ease !important;
-      }
-      html.dc-modern .volume__button:hover {
-        color: #ffffff !important;
-        transform: scale(1.08) !important;
-      }
-
-      /* Карточка играющего трека справа */
-      html.dc-modern .playbackSoundBadge {
-        display: flex !important;
-        align-items: center !important;
-        gap: 12px !important;
-      }
-      html.dc-modern .playbackSoundBadge__avatar {
-        border-radius: 8px !important;
-        overflow: hidden !important;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4) !important;
-      }
-      html.dc-modern .playbackSoundBadge__titleLink,
-      html.dc-modern .playbackSoundBadge__title {
-        color: var(--dc-text) !important;
-        font-size: 12px !important;
-        font-weight: 600 !important;
-        line-height: 1.3 !important;
-      }
-      html.dc-modern .playbackSoundBadge__lightLink,
-      html.dc-modern .playbackSoundBadge__artist {
-        color: var(--dc-muted) !important;
-        font-size: 11px !important;
-        line-height: 1.3 !important;
-      }
-      html.dc-modern .playbackSoundBadge__actions button {
-        color: var(--dc-muted) !important;
-        opacity: 0.72 !important;
-        transition: all 140ms ease !important;
-      }
-      html.dc-modern .playbackSoundBadge__actions button:hover {
-        color: var(--dc-text) !important;
-        opacity: 1 !important;
-        transform: scale(1.1) !important;
-      }
-      html.dc-modern .playbackSoundBadge__actions .sc-button-like[aria-selected="true"],
-      html.dc-modern .playbackSoundBadge__actions .sc-button-like.sc-button-selected {
-        color: #ff3344 !important;
-        opacity: 1 !important;
-      }
-
-      /* Круглая кнопка Play/Pause плеера */
-      html.dc-modern [class*="playControls__play"] {
-        background-color: #ffffff !important;
-        border: none !important;
-        border-radius: 50% !important;
-        box-shadow: 0 4px 16px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.15) !important;
-        transition: transform 120ms cubic-bezier(.2,.8,.2,1), box-shadow 120ms ease, background-color 120ms ease !important;
-      }
-      html.dc-modern [class*="playControls__play"]:hover {
-        background-color: var(--dc-accent, #ffffff) !important;
-        transform: scale(1.08) !important;
-        box-shadow: 0 6px 22px rgba(0,0,0,.55), 0 0 16px var(--dc-accent-soft) !important;
-      }
-      html.dc-modern [class*="playControls__play"]:active {
-        transform: scale(0.95) !important;
-      }
-      html.dc-modern [class*="playControls__play"] svg {
-        fill: #0b0c10 !important;
-      }
-
-      /* Акцентные кнопки — цвет текущей темы */
-      html.dc-theme .header__goUpsell,
-      html.dc-theme .sc-button-cta,
-      html.dc-theme .sc-button-primary {
-        background: transparent !important;
-        border: 1px solid var(--dc-accent-border) !important;
-        color: var(--dc-accent) !important;
-        box-shadow: none !important;
-      }
-      html.dc-theme .header__goUpsell:hover,
-      html.dc-theme .sc-button-cta:hover,
-      html.dc-theme .sc-button-primary:hover {
-        background: var(--dc-accent-soft) !important;
-        border-color: var(--dc-accent) !important;
-      }
-      html.dc-theme .header__goUpsell *,
-      html.dc-theme .sc-button-cta *,
-      html.dc-theme .sc-button-primary * {
-        color: var(--dc-accent) !important;
-        fill: var(--dc-accent) !important;
-      }
-
-      /* Обёртки кнопок на обложках — прозрачные, без рамок и лишних теней */
-      html.dc-modern .image__buttonWrapper,
-      html.dc-modern .image__playButton,
-      html.dc-modern div[class*="playButton" i],
-      html.dc-modern .coverArt__playButton:not(button) {
-        background: transparent !important;
-        background-color: transparent !important;
-        border: none !important;
-        box-shadow: none !important;
-        border-radius: 0 !important;
-        padding: 0 !important;
-      }
-
-      /* Затемнение обложки при наведении: мягкое и аккуратное */
-      html.dc-modern .image__lightOverlay {
-        background: rgba(0, 0, 0, 0.35) !important;
-        opacity: 1 !important;
-      }
-
-      /* Кнопки Play/Pause на обложках — стеклянный круг строго по центру */
-      html.dc-modern button.sc-button-play:not([class*="playControls__play"]),
-      html.dc-modern button.sc-button-pause:not([class*="playControls__play"]),
-      html.dc-modern button.playButton,
-      html.dc-modern button.image__button,
-      html.dc-modern .image__playButton button,
-      html.dc-modern .image__buttonWrapper button.sc-button-play,
-      html.dc-modern .image__buttonWrapper button.sc-button-pause,
-      html.dc-modern .coverArt__playButton button,
-      html.dc-modern .sound__coverArt button.sc-button-play,
-      html.dc-modern .sound__coverArt button.sc-button-pause,
-      html.dc-modern .soundBadge__coverArt button.sc-button-play,
-      html.dc-modern .soundBadge__coverArt button.sc-button-pause,
-      html.dc-theme button.sc-button-play:not([class*="playControls__play"]),
-      html.dc-theme button.sc-button-pause:not([class*="playControls__play"]),
-      html.dc-theme button.playButton {
-        border-radius: 50% !important;
-        background-color: rgba(15, 17, 23, 0.86) !important;
-        -webkit-backdrop-filter: blur(16px) !important;
-        backdrop-filter: blur(16px) !important;
-        border: 1.5px solid rgba(255, 255, 255, 0.3) !important;
-        color: #ffffff !important;
-        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5) !important;
-        cursor: pointer !important;
-        transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease !important;
-      }
-
-      /* Фиксация центра кнопки на обложках карточек */
-      html.dc-modern .image__button,
-      html.dc-modern .image__playButton button,
-      html.dc-modern .soundBadge__coverArt button.sc-button-play,
-      html.dc-modern .soundBadge__coverArt button.sc-button-pause,
-      html.dc-modern .sound__coverArt button.sc-button-play,
-      html.dc-modern .sound__coverArt button.sc-button-pause,
-      html.dc-modern .coverArt button.sc-button-play,
-      html.dc-modern .coverArt button.sc-button-pause,
-      html.dc-modern .trackItem__artwork button.sc-button-play,
-      html.dc-modern .trackItem__artwork button.sc-button-pause {
-        position: absolute !important;
-        top: 50% !important;
-        left: 50% !important;
-        transform: translate(-50%, -50%) !important;
-        transform-origin: center center !important;
-        margin: 0 !important;
-      }
-
-      /* Hover: центрирование translate(-50%, -50%) сохраняется, нет сдвига в правый нижний угол! */
-      html.dc-modern button.sc-button-play:not([class*="playControls__play"]):hover,
-      html.dc-modern button.sc-button-pause:not([class*="playControls__play"]):hover,
-      html.dc-modern button.playButton:hover,
-      html.dc-modern button.image__button:hover,
-      html.dc-modern .image__playButton button:hover,
-      html.dc-modern .coverArt__playButton button:hover,
-      html.dc-theme button.sc-button-play:not([class*="playControls__play"]):hover,
-      html.dc-theme button.sc-button-pause:not([class*="playControls__play"]):hover,
-      html.dc-theme button.playButton:hover {
-        background-color: rgba(26, 30, 42, 0.94) !important;
-        border-color: rgba(255, 255, 255, 0.75) !important;
-        color: var(--dc-accent) !important;
-        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65), 0 0 16px var(--dc-accent-soft) !important;
-      }
-
-      html.dc-modern .image__button:hover,
-      html.dc-modern .image__playButton button:hover,
-      html.dc-modern .soundBadge__coverArt button.sc-button-play:hover,
-      html.dc-modern .soundBadge__coverArt button.sc-button-pause:hover,
-      html.dc-modern .sound__coverArt button.sc-button-play:hover,
-      html.dc-modern .sound__coverArt button.sc-button-pause:hover,
-      html.dc-modern .coverArt button.sc-button-play:hover,
-      html.dc-modern .coverArt button.sc-button-pause:hover,
-      html.dc-modern .trackItem__artwork button.sc-button-play:hover,
-      html.dc-modern .trackItem__artwork button.sc-button-pause:hover {
-        transform: translate(-50%, -50%) scale(1.05) !important;
-      }
-
-      /* Иконка play/pause внутри кнопки на обложках */
-      html.dc-modern button.sc-button-play:not([class*="playControls__play"]) svg,
-      html.dc-modern button.sc-button-pause:not([class*="playControls__play"]) svg,
-      html.dc-modern button.playButton svg,
-      html.dc-modern button.image__button svg,
-      html.dc-modern .image__playButton button svg,
-      html.dc-modern .coverArt__playButton button svg,
-      html.dc-modern button.sc-button-play:not([class*="playControls__play"]) path,
-      html.dc-modern button.sc-button-pause:not([class*="playControls__play"]) path,
-      html.dc-modern button.playButton path,
-      html.dc-modern button.image__button path,
-      html.dc-modern .image__playButton button path,
-      html.dc-modern .coverArt__playButton button path {
-        fill: #ffffff !important;
-        color: #ffffff !important;
-        transition: fill 140ms ease !important;
-      }
-
-      html.dc-modern button.sc-button-play:not([class*="playControls__play"]):hover svg,
-      html.dc-modern button.sc-button-pause:not([class*="playControls__play"]):hover svg,
-      html.dc-modern button.playButton:hover svg,
-      html.dc-modern button.image__button:hover svg,
-      html.dc-modern .image__playButton button:hover svg,
-      html.dc-modern .coverArt__playButton button:hover svg,
-      html.dc-modern button.sc-button-play:not([class*="playControls__play"]):hover path,
-      html.dc-modern button.sc-button-pause:not([class*="playControls__play"]):hover path,
-      html.dc-modern button.playButton:hover path,
-      html.dc-modern button.image__button:hover path,
-      html.dc-modern .image__playButton button:hover path,
-      html.dc-modern .coverArt__playButton button:hover path {
-        fill: var(--dc-accent) !important;
-        color: var(--dc-accent) !important;
-      }
-
-      /* Кнопки действий под кнопкой play на обложке (сердечко, репост...) */
-      html.dc-modern .image__buttonWrapper .sc-button-group,
-      html.dc-modern .soundBadge__actions .sc-button-group {
-        background: rgba(15, 17, 23, 0.85) !important;
-        -webkit-backdrop-filter: blur(12px) !important;
-        backdrop-filter: blur(12px) !important;
-        border-radius: 8px !important;
-        border: 1px solid rgba(255, 255, 255, 0.15) !important;
-        padding: 2px !important;
-      }
-
-      /* noAds V9 */
-      html.dc-noads [data-dc-ad],
-      html.dc-noads [data-dc-promo] {
-        display: none !important;
-      }
-
-      /* Скругление обложек */
-      html.dc-rounded [data-dc-artwork] {
-        border-radius: 11px !important;
-        overflow: hidden !important;
-        background-clip: padding-box !important;
-        isolation: isolate !important;
-      }
-      html.dc-rounded [data-dc-artwork] img,
-      html.dc-rounded img[data-dc-artwork],
-      html.dc-rounded [data-dc-artwork] .image__full,
-      html.dc-rounded .image__full[data-dc-artwork],
-      html.dc-rounded [data-dc-artwork] .sc-artwork,
-      html.dc-rounded .sc-artwork[data-dc-artwork],
-      html.dc-rounded [data-dc-artwork] [style*="background-image"],
-      html.dc-rounded [data-dc-artwork] {
-        border-radius: 11px !important;
-        overflow: hidden !important;
-      }
-      html.dc-rounded [data-dc-player] [data-dc-artwork],
-      html.dc-rounded [data-dc-player] [data-dc-artwork] img,
-      html.dc-rounded [data-dc-player] .image__full,
-      html.dc-rounded [data-dc-player] .sc-artwork,
-      html.dc-rounded [data-dc-playerbar] [data-dc-artwork],
-      html.dc-rounded [data-dc-playerbar] [data-dc-artwork] img,
-      html.dc-rounded [data-dc-playerbar] .image__full,
-      html.dc-rounded [data-dc-playerbar] .sc-artwork {
-        border-radius: 8px !important;
-      }
-
-      /* Hover-эффект обложек */
-      html.dc-hover [data-dc-card]:hover [data-dc-artwork],
-      html.dc-hover [data-dc-artwork]:hover {
-        filter: brightness(1.05) !important;
-      }
-      @media (prefers-reduced-motion: reduce) {
-        html.dc-modern [data-dc-player] button,
-        html.dc-modern [data-dc-playerbar] button,
-        html.dc-modern footer button,
-        html.dc-modern [data-dc-player] a,
-        html.dc-modern [data-dc-playerbar] a,
-        html.dc-modern footer a {
-          animation: none !important;
-          transition-duration: 1ms !important;
+      @media (max-width: 800px) {
+        html.dc-modern { --dc-gutter: 10px; --dc-step: 4px; --dc-control: 32px; }
+        html.dc-modern [data-dc-playerbar] .playControls__elements { flex-wrap: wrap; }
+        html.dc-modern [data-dc-playerbar] .playControls__soundBadge { flex: 1 1 175px !important; }
+        html.dc-modern .l-fluid-fixed > .l-main { float: none !important; width: auto !important; margin-inline: 0 !important; }
+        html.dc-modern .l-fluid-fixed > :is(.l-sidebar-right,.stream__right) {
+          float: none !important; position: static !important; width: auto !important; margin-inline: 0 !important;
+        }
+        html.dc-modern :is(.l-nav .g-tabs,.userInfo .g-tabs,.collectionNav) {
+          white-space: nowrap; overflow-x: auto; scrollbar-width: thin;
         }
       }
-      @media (prefers-reduced-transparency: reduce) {
-        html.dc-modern [data-dc-player],
-        html.dc-modern [data-dc-playerbar],
-        html.dc-modern footer,
-        html.dc-modern section.playControls,
-        html.dc-modern div.playControls:not([class*="playControls__"]) {
-          -webkit-backdrop-filter: none !important;
-          backdrop-filter: none !important;
-          background: #111318 !important;
+      @media (max-width: 520px) {
+        html.dc-modern [data-dc-playerbar] .playControls__soundBadge { flex-basis: 100% !important; }
+        html.dc-modern [data-dc-playerbar] :is(.playControls__timeline,.playControls__elements > .playbackTimeline) {
+          flex-basis: 70px !important; min-width: 64px !important;
+        }
+        html.dc-modern [data-dc-header] .header__navMenu {
+          display: flex; align-items: center; min-inline-size: 0; overflow-x: auto; scrollbar-width: thin;
+        }
+        html.dc-modern [data-dc-header] .header__navMenu > * { flex: none; }
+      }
+
+      @media (max-width: 420px) {
+        html.dc-modern [data-dc-header] .headerSearch__input { max-inline-size: clamp(56px,21vw,88px) !important; }
+      }
+
+      /* Independent legacy toggles still work when modern design is turned off. */
+      html.dc-theme :is(.header__goUpsell,.sc-button-cta,.sc-button-primary) {
+        background-color: var(--dc-panel) !important; border: 1px solid var(--dc-accent) !important;
+        color: var(--dc-fg) !important;
+      }
+      html.dc-theme :is(.header__goUpsell,.sc-button-cta,.sc-button-primary):hover { background-color: var(--dc-wash) !important; }
+      html.dc-rounded [data-dc-artwork] { border-radius: 11px !important; overflow: hidden; background-clip: padding-box; }
+      html.dc-rounded [data-dc-playerbar] [data-dc-artwork] { border-radius: 7px !important; }
+      @media (hover: hover) {
+        html.dc-hover [data-dc-card]:hover [data-dc-artwork] { filter: brightness(1.04); }
+      }
+      html.dc-noads :is([data-dc-ad],[data-dc-promo]),html.dc-focus :is([data-dc-right-rail],[data-dc-comments],[data-dc-promo]) { display: none !important; }
+      html.dc-focus .l-fluid-fixed:has(> [data-dc-right-rail]) > .l-main { margin-inline-end: 0 !important; width: auto !important; }
+      html.dc-modern :is([data-dc-header],[data-dc-playerbar],[data-dc-card],.userInfo,.fullListenHero,.soundHero,.profileHeader,.l-nav,.collectionSection__top,.dropdownMenu,.popover,[role="menu"],[role="dialog"]) :focus-visible {
+        outline: 2px solid var(--dc-focus-ring) !important; outline-offset: 2px;
+      }
+      /* Liquid-glass-inspired material on a few bounded web surfaces. Layer
+         a thin highlight and a reflected tint independently of the backdrop,
+         so the edge stays defined over both artwork and plain backgrounds.
+         These rules do not change stacking, layout or hit areas. */
+      @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        html.dc-modern [data-dc-header] {
+          color: var(--dc-glass-ink) !important;
+          background-color: var(--dc-glass-header) !important;
+          background-image: linear-gradient(90deg,transparent 3%,var(--dc-glass-specular) 38%,transparent 88%),
+            radial-gradient(ellipse at 32% 0%,var(--dc-glass-bloom),transparent 72%),
+            linear-gradient(170deg,transparent 48%,var(--dc-glass-depth)) !important;
+          background-size: 100% 1px,100% 100%,100% 100% !important;
+          background-repeat: no-repeat !important;
+          border-block-end-color: var(--dc-glass-rim) !important;
+          box-shadow: inset 0 -1px rgba(255,255,255,.10),var(--dc-shadow);
+          -webkit-backdrop-filter: blur(16px) saturate(125%);
+          backdrop-filter: blur(16px) saturate(125%);
+        }
+        html.dc-modern [data-dc-header] :is(.header__link,.header__navMenu a) { color: var(--dc-glass-muted) !important; }
+        html.dc-modern [data-dc-header] :is(a:hover,a.selected,a[aria-current="page"]) { color: var(--dc-glass-ink) !important; }
+        html.dc-modern [data-dc-header] .headerSearch__input {
+          background-color: var(--dc-glass-menu) !important;
+          border-color: var(--dc-glass-rim) !important;
+          box-shadow: inset 0 1px rgba(255,255,255,.16);
+        }
+
+        html.dc-modern :is(.dropdownMenu,.popover,[role="menu"]):not([role="dialog"]) {
+          color: var(--dc-glass-ink) !important;
+          background-color: var(--dc-glass-menu) !important;
+          background-image: radial-gradient(ellipse at 32% 0%,var(--dc-glass-bloom),transparent 68%),
+            linear-gradient(157deg,transparent 56%,var(--dc-glass-depth)) !important;
+          border-color: var(--dc-glass-rim);
+          box-shadow: inset 0 1px rgba(255,255,255,.30),inset 0 -1px rgba(0,0,0,.10),var(--dc-shadow);
+          -webkit-backdrop-filter: blur(18px) saturate(125%);
+          backdrop-filter: blur(18px) saturate(125%);
+        }
+        html.dc-modern :is(.dropdownMenu,.popover,[role="menu"]):not([role="dialog"]) :is(a,button,[role="menuitem"]) {
+          color: var(--dc-glass-ink) !important;
+        }
+
+        html.dc-modern :is(.fullListenHero,.soundHero) :is(.soundTitle__title,.soundTitle__username),
+        html.dc-modern .profileHeaderInfo :is(.profileHeaderInfo__userName,.profileHeaderInfo__additional) {
+          background-color: var(--dc-glass-on-image) !important;
+          background-image: radial-gradient(ellipse at 23% 0%,rgba(192,225,255,.16),transparent 79%) !important;
+          border-radius: 10px;
+          box-shadow: inset 0 0 0 1px var(--dc-glass-image-rim),inset 0 1px rgba(255,255,255,.29),0 2px 9px rgba(8,15,26,.22);
+          -webkit-backdrop-filter: blur(12px) saturate(125%);
+          backdrop-filter: blur(12px) saturate(125%);
         }
       }
 
+      @media (prefers-reduced-motion: reduce) { html.dc-modern { --dc-time: 0ms; } }
+      @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+        html.dc-modern {
+          --dc-glass-header: var(--dc-panel); --dc-glass-menu: var(--dc-panel);
+          --dc-glass-ink: var(--dc-fg); --dc-glass-muted: var(--dc-fg);
+          --dc-glass-on-image: var(--dc-scrim); --dc-glass-rim: var(--dc-line);
+        }
+        html.dc-modern [data-dc-header],
+        html.dc-modern [data-dc-header] .headerSearch__input,
+        html.dc-modern :is(.dropdownMenu,.popover,[role="menu"]):not([role="dialog"]),
+        html.dc-modern :is(.fullListenHero,.soundHero) :is(.soundTitle__title,.soundTitle__username),
+        html.dc-modern .profileHeaderInfo :is(.profileHeaderInfo__userName,.profileHeaderInfo__additional) {
+          background-image: none !important;
+          -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
+        }
+      }
+      @media (prefers-contrast: more) {
+        html.dc-modern { --dc-line: var(--dc-muted); --dc-scrim: #10151d; }
+      }
+      @media (forced-colors: active) {
+        html.dc-modern { --dc-focus-ring: Highlight; --dc-accent: Highlight; --dc-line: CanvasText; --dc-dock-edge: CanvasText; }
+        html.dc-modern [data-dc-playerbar] { border-top: 1px solid CanvasText !important; }
+      }
 
-      html.dc-modern #app > .l-container .l-content,
-      html.dc-modern :is(.listen, .listen__wrapper, .listen__header, .userInfo, .profileHeader, .soundHero) {
-        margin-top: 0 !important;
-        padding-top: 0 !important;
+      /* Top-layer command dialog; does not alter the existing glass surfaces
+         or the matte player. Solid base works without backdrop-filter. */
+      #dc-player-commands {
+        box-sizing: border-box; position: fixed; inset: clamp(12px,11vh,104px) 0 auto;
+        width: min(460px,calc(100% - 24px)); max-height: calc(100vh - 32px);
+        max-height: calc(100dvh - clamp(24px,13vh,120px)); margin: 0 auto; padding: 16px;
+        overflow: auto; overscroll-behavior: contain; border: 1px solid var(--dc-line); border-radius: 17px;
+        background: var(--dc-panel); color: var(--dc-fg); box-shadow: 0 18px 48px rgba(0,0,0,.32);
+        font: inherit; line-height: 1.4; color-scheme: dark;
       }
-      html.dc-modern :is(.soundHero, .fullListenHero, .profileHeader) {
-        border-radius: 0 0 24px 24px !important;
-        box-shadow: inset 0 0 0 1px #ffffff20, 0 12px 30px #0003 !important;
-        isolation: isolate;
+      html.dc-light #dc-player-commands { color-scheme: light; }
+      #dc-player-commands:not([open]) { display: none !important; }
+      #dc-player-commands::backdrop { background: rgba(8,14,23,.52); }
+      #dc-player-commands .dc-cmd-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      #dc-player-commands h2 { margin: 0; font: inherit; font-size: 1.23em; font-weight: 700; color: inherit; }
+      #dc-player-commands label { display: block; margin: 9px 0 4px; color: var(--dc-muted); }
+      #dc-player-commands input {
+        box-sizing: border-box; width: 100%; min-height: 38px; padding: 7px 10px;
+        border: 1px solid var(--dc-line); border-radius: 9px;
+        background: var(--dc-bg); color: var(--dc-fg); font: inherit;
       }
-      html.dc-modern :is(.profileHeaderInfo__userName,.profileHeaderInfo__additional) {
-        background: rgba(15,18,26,.76) !important;
-        color: #fafaff !important;
-        border-radius: 10px !important;
-        padding: 5px 12px !important;
-        -webkit-backdrop-filter: blur(18px);
-        box-shadow: inset 0 0 0 1px #ffffff21;
+      #dc-player-commands input::placeholder { color: var(--dc-muted); opacity: 1; }
+      #dc-player-commands button {
+        box-sizing: border-box; min-height: 34px; padding: 6px 10px;
+        border: 1px solid transparent; border-radius: 8px;
+        background: transparent; color: var(--dc-fg); font: inherit; cursor: pointer;
       }
-      html.dc-modern .fullListenHero .backgroundGradient,
-      html.dc-modern .profileHeader .profileHeaderBackground {
-        background:radial-gradient(ellipse at 82% 0%,#58617770,transparent 70%),linear-gradient(115deg,#242834,#15171f) !important;
-        border-radius:inherit;
-        overflow:hidden;
+      #dc-player-commands button:hover, #dc-player-commands .dc-cmd-results button:focus { background: var(--dc-wash); }
+      #dc-player-commands :is(button,input):focus-visible { outline: 2px solid var(--dc-focus-ring); outline-offset: -2px; }
+      #dc-player-commands .dc-cmd-close { font-size: 1.25em; }
+      #dc-player-commands .dc-cmd-results { margin: 8px 0 0; padding: 0; list-style: none; }
+      #dc-player-commands .dc-cmd-results button { display: block; width: 100%; text-align: start; }
+      #dc-player-commands .dc-cmd-status { margin: 10px 0 0; color: var(--dc-muted); }
+      #dc-player-commands .dc-cmd-status:empty { margin: 0; }
+      #dc-player-commands .dc-cmd-hint { margin: 8px 0 0; color: var(--dc-muted); font-size: .88em; }
+      @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        #dc-player-commands {
+          background: var(--dc-glass-menu); border-color: var(--dc-glass-rim);
+          -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+        }
       }
-      html.dc-modern .profileHeaderBackground__visual {background-color:transparent !important}
-      html.dc-modern .profileHeaderBackground::after,
-      html.dc-modern .fullListenHero .backgroundGradient::after {
-        content:""; position:absolute; inset:0; pointer-events:none;
-        background:linear-gradient(115deg,#111520a8,#15172126 80%,#15172142);
-        border-radius:inherit;
+      @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+        #dc-player-commands { background: var(--dc-panel); border-color: var(--dc-line);
+          -webkit-backdrop-filter: none; backdrop-filter: none; }
       }
-      html.dc-modern .fullListenHero .soundTitle__title {
-        font-size:clamp(20px,2vw,28px) !important;
-        line-height:1.24 !important;
-        background:transparent !important;
+      @media (forced-colors: active) {
+        #dc-player-commands, #dc-player-commands input { border-color: CanvasText; }
+        #dc-player-commands button { border-color: ButtonText; }
+        #dc-player-commands :is(button,input):focus-visible { outline-color: Highlight; }
       }
-      html.dc-modern .playControls__elements > .playControls__control {
-        display:inline-flex !important;align-items:center;justify-content:center;
-        margin-block:0 !important;flex-shrink:0;
-      }
-      html.dc-modern .profileHeaderInfo__avatar {border-radius:50%;box-shadow:0 0 0 3px #ffffff42,0 12px 32px #0005}
-      html.dc-modern .userInfo__stats {padding:14px;background:#ffffff09;border:1px solid #ffffff15;border-radius:16px}
-      html.dc-modern .userInfo .g-tabs__link.active {background:#ffffff12 !important;border-radius:12px}
-      html.dc-modern .profileHeaderInfo__additional:empty,
-      html.dc-modern .profileHeaderInfo__additional:has(> a.creatorBadge:only-child:empty) {display:none !important}
-      html.dc-modern .playControls .playControls__inner,
-      html.dc-modern .playControls .playControls__bg {
-        background:linear-gradient(180deg,#22252e,#15171e) #191b22 !important;
-        width:100% !important;min-width:0 !important;height:56px !important;
-        box-sizing:border-box !important;overflow:visible !important;
-      }
-      html.dc-modern .playControls .playControls__inner {
-        box-shadow:inset 0 1px #ffffff25,0 -6px 24px #0005 !important;
-      }
-      html.dc-modern .playControls .playControls__wrapper,
-      html.dc-modern .playControls .playControls__elements {
-        width:100% !important;min-width:0 !important;height:56px !important;
-        box-sizing:border-box !important;overflow:visible !important;
-        background:transparent !important;
-      }
-      html.dc-modern .playControls .playControls__wrapper {padding:0 20px !important}
-      html.dc-modern .playControls .playControls__elements {gap:8px !important;isolation:isolate}
-      html.dc-modern .playControls .playControls__elements::before {
-        content:"";position:absolute;left:50%;top:0;width:100vw;height:56px;
-        transform:translateX(-50%);pointer-events:none;z-index:-1;
-        background:linear-gradient(#242730,#15171e) #191b22;
-        box-shadow:inset 0 1px #ffffff20;
-      }
-      html.dc-modern .playControls .playControls__elements > * {align-self:center; min-width:0;margin:0 !important}
-      html.dc-modern .playControls .playControls__timeline {flex:1 1 0 !important;min-width:100px}
-      html.dc-modern .playControls .playControls__soundBadge {flex:0 0 clamp(290px,30vw,380px) !important}
-      html.dc-modern .playControls .playbackSoundBadge {width:100% !important;display:flex;align-items:center}
-      html.dc-modern .playControls .playbackSoundBadge__titleContextContainer {min-width:0 !important;flex:1 1 0 !important}
-      html.dc-modern .playControls .playbackSoundBadge__actions {display:flex;align-items:center;flex:none;gap:4px}
-      html.dc-modern .playControls .playControls__elements :is(.playControls__control,.volume__button,.playbackSoundBadge__actions button,.playbackSoundBadge__actions > *,.playbackSoundBadge__actions [role="button"],.shuffleControl,.repeatControl) {
-        width:32px !important;min-width:32px !important;height:32px !important;
-        padding:0 !important;box-sizing:border-box !important;margin:0 !important;
-        display:inline-flex !important;align-items:center;justify-content:center;flex:none !important;
-        border:0 !important;
-      }
-      html.dc-modern .playControls .playControls__volume,
-      html.dc-modern .playControls .volume {display:flex;align-items:center;justify-content:center;width:36px !important}
-      html.dc-modern .playControls .volume__button {top:auto !important;position:relative !important}
-      html.dc-modern .playControls .playbackSoundBadge__actions > :last-child {
-        overflow:visible !important;align-self:center !important;position:relative;
-      }
-      html.dc-modern .playControls .playControls__elements :is(.shuffleControl,.repeatControl,.playbackSoundBadge__actions,.volume__button,.skipControl) svg {
-        width:18px !important;height:18px !important;flex:none !important;
-        margin:0 !important;position:static !important;transform:none !important;
-      }
-      html.dc-modern .playControls .playbackSoundBadge__actions > :last-child :is(a,[role=button],.sc-button) {
-        width:32px !important;height:32px !important;display:inline-flex !important;
-        justify-content:center;align-items:center;padding:0 !important;margin:0 !important;
-        box-sizing:border-box !important;
-      }
-      html.dc-modern .playControls .playControls__elements .shuffleControl {
-        background-size:18px 18px !important;background-position:center !important;
-      }
-      html.dc-modern .playControls .playControls__elements .shuffleControl::before,
-      html.dc-modern .playControls .playControls__elements .shuffleControl::after {
-        background-size:18px 18px !important;background-position:center !important;
-      }
-      html.dc-modern .playControls .playControls__elements .shuffleControl svg {
-        min-width:0 !important;min-height:0 !important;max-width:18px !important;max-height:18px !important;
-      }
-      @media(max-width:1020px){
-        html.dc-modern .playControls .playControls__elements {gap:4px !important}
-        html.dc-modern .playControls .playControls__wrapper {padding-inline:12px !important}
-      }
-      /* Focus Mode */
-      html.dc-focus [data-dc-right-rail],
-      html.dc-focus [data-dc-comments],
-      html.dc-focus [data-dc-promo] { display: none !important; }
-      html.dc-focus .l-fluid-fixed,
-      html.dc-focus main { max-width: 1180px !important; margin-inline: auto !important; }
     `;
     (document.head || root).appendChild(style);
   }
 
   function markAll(scope, selector, attr) {
     try {
-      if (scope instanceof Element && scope.matches(selector)) scope.setAttribute(attr, '');
+      if (scope instanceof Element && !scope.hasAttribute(attr) && scope.matches(selector)) scope.setAttribute(attr, '');
+      if (!scope.firstElementChild) return;
       scope.querySelectorAll?.(selector).forEach(node => {
         if (!node.hasAttribute(attr)) node.setAttribute(attr, '');
       });
@@ -1276,9 +512,10 @@
 
   function cleanupBrokenPlayerTags() {
     try {
-      document.querySelectorAll('[data-dc-player]').forEach(el => {
-        if (el.className && typeof el.className === 'string' && /playControls__/i.test(el.className)) {
+      document.querySelectorAll('[data-dc-player],[data-dc-playerbar]').forEach(el => {
+        if (!el.matches(selectors.player) || el.parentElement?.closest(selectors.player)) {
           el.removeAttribute('data-dc-player');
+          el.removeAttribute('data-dc-playerbar');
         }
       });
     } catch (_) {}
@@ -1287,7 +524,6 @@
   function tag(scope = document) {
     if (scope === document) cleanupBrokenPlayerTags();
     markAll(scope, selectors.header, 'data-dc-header');
-    markAll(scope, selectors.player, 'data-dc-player');
     markPlayerBar(scope);
     markAll(scope, selectors.artwork, 'data-dc-artwork');
     markAll(scope, selectors.card, 'data-dc-card');
@@ -1298,21 +534,13 @@
   }
 
   function markPlayerBar(scope) {
-    try {
-      const found = [];
-      if (scope instanceof Element) {
-        if (scope.matches(selectors.player)) found.push(scope);
-        const inner = scope.closest?.(selectors.player);
-        if (inner) found.push(inner);
-        scope.querySelectorAll?.(selectors.player).forEach(node => found.push(node));
-      } else {
-        scope.querySelectorAll?.(selectors.player).forEach(node => found.push(node));
-      }
-      for (const el of found) {
-        const bar = el.closest?.(selectors.playerBar);
-        if (bar && !bar.hasAttribute('data-dc-playerbar')) bar.setAttribute('data-dc-playerbar', '');
-      }
-    } catch (_) {}
+    function mark(el) {
+      if (!el || el.parentElement?.closest(selectors.player)) return;
+      if (!el.hasAttribute('data-dc-player')) el.setAttribute('data-dc-player', '');
+      if (!el.hasAttribute('data-dc-playerbar')) el.setAttribute('data-dc-playerbar', '');
+    }
+    if (scope instanceof Element && scope.matches(selectors.player)) mark(scope);
+    if (scope.firstElementChild) scope.querySelectorAll(selectors.player).forEach(mark);
   }
 
   function removeAds(scope = document) {
@@ -1371,17 +599,22 @@
     } catch (_) {}
   }
 
+  let systemDark = null;
+  function applyAppearance() {
+    const value = state.settings.appearance;
+    const light = value === 'light' || (value !== 'dark' && systemDark && !systemDark.matches);
+    root.classList.toggle('dc-light', Boolean(light));
+  }
+
   function applyAccent() {
-    root.classList.remove('dc-accent-amber', 'dc-accent-blue');
-    const accent = state.settings.accent || 'mono';
-    if (accent === 'amber') root.classList.add('dc-accent-amber');
-    else if (accent === 'blue') root.classList.add('dc-accent-blue');
-    if (accent === 'system' && typeof state.settings.accentHex === 'string' && state.settings.accentHex) {
-      root.style.setProperty('--dc-accent', state.settings.accentHex);
-      root.style.setProperty('--dc-accent-border', state.settings.accentHex);
+    const accent = state.settings.accent;
+    root.classList.toggle('dc-accent-amber', accent === 'amber');
+    root.classList.toggle('dc-accent-blue', accent === 'blue');
+    const hex = state.settings.accentHex;
+    if (accent === 'system' && typeof hex === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex)) {
+      root.style.setProperty('--dc-accent', hex);
     } else {
       root.style.removeProperty('--dc-accent');
-      root.style.removeProperty('--dc-accent-border');
     }
   }
 
@@ -1391,12 +624,62 @@
     root.classList.toggle('dc-theme', Boolean(s.theme));
     root.classList.toggle('dc-rounded', Boolean(s.roundedCards));
     root.classList.toggle('dc-hover', Boolean(s.artworkHover));
-    root.classList.remove('dc-compact');
     root.classList.toggle('dc-focus', Boolean(s.focus));
     root.classList.toggle('dc-noads', Boolean(s.adBlock));
+    applyAppearance();
     applyAccent();
-
   }
+
+  // ResizeObserver tracks wraps, text scaling, late-mounted controls and window
+  // resizing. A detached or hidden dock must never leave a phantom content inset.
+  let measuredDock = null;
+  let dockObserver = null;
+  function setDockHeight(px) {
+    const value = Number.isFinite(px) && px > 0 ? Math.ceil(px) + 'px' : '';
+    if (root.style.getPropertyValue('--dc-player-height') === value) return;
+    if (value) root.style.setProperty('--dc-player-height', value);
+    else root.style.removeProperty('--dc-player-height');
+  }
+  function readDockHeight() {
+    setDockHeight(measuredDock?.isConnected ? measuredDock.getBoundingClientRect().height : 0);
+  }
+  function syncDock() {
+    if (state.settings.modernDesign && measuredDock?.isConnected) return;
+    const next = state.settings.modernDesign ? document.querySelector('[data-dc-playerbar]') : null;
+    if (next === measuredDock) return;
+    dockObserver?.disconnect();
+    measuredDock = next;
+    if (next && typeof ResizeObserver === 'function') {
+      if (!dockObserver) dockObserver = new ResizeObserver(entries => {
+        if (entries.some(entry => entry.target === measuredDock)) readDockHeight();
+      });
+      dockObserver.observe(next);
+    }
+    readDockHeight();
+  }
+
+  let trackedHeader = null;
+  let headerObserver = null;
+  function readHeaderHeight() {
+    const anchored = trackedHeader?.isConnected && /^(fixed|sticky)$/.test(getComputedStyle(trackedHeader).position);
+    const value = anchored ? Math.ceil(trackedHeader.getBoundingClientRect().height) + 'px' : '';
+    if (root.style.getPropertyValue('--dc-header-height') === value) return;
+    if (value) root.style.setProperty('--dc-header-height', value);
+    else root.style.removeProperty('--dc-header-height');
+  }
+  function syncHeader() {
+    if (state.settings.modernDesign && trackedHeader?.isConnected) return;
+    const next = state.settings.modernDesign ? document.querySelector('[data-dc-header]') : null;
+    if (next === trackedHeader) return;
+    headerObserver?.disconnect();
+    trackedHeader = next;
+    if (next && typeof ResizeObserver === 'function') {
+      if (!headerObserver) headerObserver = new ResizeObserver(readHeaderHeight);
+      headerObserver.observe(next);
+    }
+    readHeaderHeight();
+  }
+  function readChromeHeights() { readDockHeight(); readHeaderHeight(); }
 
   // ── Мост в приложение ────────────────────────────────────────────
   function post(type, payload) {
@@ -1413,7 +696,6 @@
 
   // ── Перехват <audio> (включая detached new Audio()) + Now Playing + громкость ──
   const nowPlaying = {
-    cleanup: [],
     lastMetaKey: '',
     lastMeta: null,
     lastPost: 0,
@@ -1428,6 +710,12 @@
   };
 
   const trackedMedias = new Set();
+  // A playing element may live outside the DOM. Track it, not every paused preloader.
+  // Weak references still let destroy() unsubscribe surviving detached elements on reinjection.
+  const mediaUnbind = new WeakMap();
+  const boundMediaRefs = new Set();
+  const mediaFinalizer = new FinalizationRegistry(ref => boundMediaRefs.delete(ref));
+  let mediaDestroyed = false;
   let activeMedia = null;
   let applyingVolume = false;
   let volumeSyncTimer = 0;
@@ -1492,7 +780,7 @@
         eq.context = new Context();
         eq.context.addEventListener('statechange', () => {
           if (eq.context && eq.context.state === 'suspended') {
-            const active = getActiveMedia();
+            const active = window.__diecloude?._activeMediaForEqualizer?.();
             if (active && !active.paused) {
               eq.context.resume().catch(() => {});
             }
@@ -1903,6 +1191,7 @@
   setupMediaSession();
 
   function maybePostMeta() {
+    if (mediaDestroyed) return;
     const meta = readMeta();
     if (meta.artwork) meta.artwork = upgradeArtworkURL(meta.artwork);
     const key = meta.title + '|' + meta.artist + '|' + meta.artwork + '|' + meta.artworkFallback + '|' + meta.trackURL;
@@ -1916,13 +1205,12 @@
   function hookSingleAudio(a) {
     if (!a) return;
     try { if (!a.crossOrigin && !a.src && !a.currentSrc) a.crossOrigin = 'anonymous'; } catch (_) {}
-    trackedMedias.add(a);
+    if (a.isConnected || a === activeMedia || !a.paused) trackedMedias.add(a);
+    if (mediaUnbind.has(a) || mediaDestroyed) return;
     applyStoredVolumeToMedia(a);
-    if (a.dataset?.dcHooked === '1' || a._dcHooked) return;
-    try { if (a.dataset) a.dataset.dcHooked = '1'; } catch (_) {}
-    a._dcHooked = true;
 
     const onPlay = () => {
+      trackedMedias.add(a);
       attachEqualizer(a);
       resumeEqualizer();
       activeMedia = a;
@@ -1962,7 +1250,10 @@
     a.addEventListener('ended', onEnded);
     a.addEventListener('volumechange', onVolumeChange);
 
-    nowPlaying.cleanup.push(() => {
+    const ref = new WeakRef(a);
+    boundMediaRefs.add(ref);
+    mediaFinalizer.register(a, ref, ref);
+    mediaUnbind.set(a, () => {
       a.removeEventListener('play', onPlay);
       a.removeEventListener('pause', onPause);
       a.removeEventListener('timeupdate', onTime);
@@ -2047,6 +1338,7 @@
     };
   }
 
+  state._activeMediaForEqualizer = () => mediaDestroyed ? null : getActiveMedia();
   state._onMediaPlay = (media) => {
     hookSingleAudio(media);
     attachEqualizer(media);
@@ -2069,8 +1361,214 @@
     return Boolean(el.closest('input, textarea, [contenteditable="true"], [role="searchbox"], [role="combobox"]'));
   }
 
+  // Local player commands only. Every action is resolved again against the
+  // current dock at activation, so a replaced/disabled control cannot be used.
+  const nativeControls = {
+    play: '.playControls__play, button.playControl',
+    prev: '.skipControl__previous, .playControls__prev, .playControls__previous, .skipControls__previous, button[title*="prev" i], button[aria-label*="previous" i], button[aria-label*="предыдущ" i]',
+    next: '.skipControl__next, .playControls__next, .skipControls__next, button[title*="next" i], button[aria-label*="next" i], button[aria-label*="следующ" i]',
+    mute: '.volume__button',
+    like: '.sc-button-like, .playbackSoundBadge__like'
+  };
+  const commands = [
+    ['play', 'Воспроизвести / пауза', 'play pause playback продолжить стоп'],
+    ['prev', 'Предыдущий трек', 'previous back назад'],
+    ['next', 'Следующий трек', 'next forward вперёд'],
+    ['louder', 'Увеличить громкость на 10%', 'vol volume up громче звук'],
+    ['quieter', 'Уменьшить громкость на 10%', 'vol volume down тише звук'],
+    ['mute', 'Выключить / включить звук', 'mute unmute volume громкость без звука'],
+    ['like', 'Поставить / снять отметку «Нравится»', 'like unlike heart лайк избранное']
+  ];
+
+  let commandPalette = null;
+  const normalizeCommand = text => text.normalize('NFKC').toLowerCase().replace(/ё/g, 'е');
+  function isCommandControl(node) {
+    if (!(node instanceof HTMLElement) || !node.isConnected || !node.getClientRects().length) return false;
+    if (node.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], .m-disabled') ||
+        node.matches(':disabled, .disabled')) return false;
+    const style = getComputedStyle(node);
+    return style.visibility === 'visible' && style.pointerEvents !== 'none' && style.opacity !== '0' &&
+      node.matches('button, a, [role="button"], input[type="button"]');
+  }
+
+  function resolveCommands() {
+    const dock = Array.from(document.querySelectorAll(selectors.player)).find(node =>
+      !node.parentElement?.closest(selectors.player) && node.getClientRects().length &&
+      getComputedStyle(node).visibility === 'visible' && !node.closest('[hidden], [inert], [aria-hidden="true"]'));
+    if (!dock) return new Map();
+    const checked = new Map();
+    for (const [id, selector] of Object.entries(nativeControls)) {
+      const node = Array.from(dock.querySelectorAll(selector)).find(isCommandControl);
+      if (node) checked.set(id, node);
+    }
+    if (!checked.has('play')) {
+      const node = Array.from(dock.querySelectorAll('button[aria-label]')).find(el =>
+        /play current|pause current|воспроизвед|пауз/i.test(el.getAttribute('aria-label') || '') && isCommandControl(el));
+      if (node) checked.set('play', node);
+    }
+    if (checked.has('mute')) {
+      const media = getActiveMedia();
+      // A preloader without a source is not a volume target. Muting is still
+      // allowed through the real volume button when the site owns audio state.
+      if (media && (media.currentSrc || media.srcObject || media.readyState > 0)) {
+        checked.set('louder', media);
+        checked.set('quieter', media);
+      }
+    }
+    return checked;
+  }
+
+  function commandNode(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function fillCommands(status) {
+    const { input, list, message } = commandPalette;
+    const terms = normalizeCommand(input.value).trim().split(/\s+/).filter(Boolean);
+    const available = resolveCommands();
+    const matches = commands.filter(([id, label, termsText]) =>
+      available.has(id) && terms.every(term => normalizeCommand(label + ' ' + termsText).includes(term)));
+    list.replaceChildren(...matches.map(([id, title]) => {
+      const item = commandNode('li');
+      const button = commandNode('button', null, title);
+      button.type = 'button';
+      button.dataset.dcAction = id;
+      item.append(button);
+      return item;
+    }));
+    message.textContent = status || (!available.size ? 'Плеер пока недоступен. Откройте трек и попробуйте снова.'
+      : !matches.length ? 'Нет подходящих команд.' : '');
+  }
+
+  function executeCommand(id) {
+    const control = resolveCommands().get(id);
+    if (!control) {
+      commandPalette.input.focus({ preventScroll: true });
+      fillCommands('Команда больше недоступна.');
+      return;
+    }
+    // Close the modal before invoking the site control so the underlying
+    // page is not inert, and restore the user's previous keyboard focus.
+    closeCommands();
+    if (id === 'louder' || id === 'quieter') {
+      state.setVolume(control.volume + (id === 'louder' ? 0.10 : -0.10));
+      return;
+    }
+    control.click();
+    if (id === 'next' || id === 'prev') {
+      setTimeout(maybePostMeta, 180);
+      setTimeout(maybePostMeta, 600);
+    }
+  }
+
+  function createCommandPalette() {
+    const dialog = commandNode('dialog');
+    if (typeof dialog.showModal !== 'function') return null;
+    dialog.id = 'dc-player-commands';
+    dialog.setAttribute('aria-labelledby', 'dc-cmd-title');
+    dialog.setAttribute('aria-describedby', 'dc-cmd-hint');
+    const heading = commandNode('div', 'dc-cmd-heading');
+    const title = commandNode('h2', null, 'Команды плеера');
+    title.id = 'dc-cmd-title';
+    const close = commandNode('button', 'dc-cmd-close', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Закрыть команды плеера');
+    heading.append(title, close);
+
+    const label = commandNode('label', null, 'Фильтр команд');
+    label.htmlFor = 'dc-cmd-filter';
+    const input = commandNode('input');
+    input.id = label.htmlFor;
+    input.type = 'search';
+    input.placeholder = 'Например, «пауза»';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.autofocus = true;
+
+    const list = commandNode('ul', 'dc-cmd-results');
+    list.setAttribute('aria-label', 'Доступные команды');
+    const message = commandNode('p', 'dc-cmd-status');
+    message.setAttribute('role', 'status');
+    const hint = commandNode('p', 'dc-cmd-hint', '↑ ↓ Выбрать · Enter Выполнить · Esc Закрыть');
+    hint.id = 'dc-cmd-hint';
+    dialog.append(heading, label, input, list, message, hint);
+
+    close.addEventListener('click', closeCommands);
+    input.addEventListener('input', () => fillCommands());
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      closeCommands();
+    });
+    dialog.addEventListener('click', event => {
+      const button = event.target.closest?.('button[data-dc-action]');
+      if (button && list.contains(button)) executeCommand(button.dataset.dcAction);
+      else if (event.target === dialog) {
+        const box = dialog.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) closeCommands();
+      }
+    });
+    dialog.addEventListener('keydown', event => {
+      if (event.isComposing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      const buttons = Array.from(list.querySelectorAll('button'));
+      const index = buttons.indexOf(document.activeElement);
+      if (event.key === 'Tab') {
+        const ring = [input, ...buttons, close];
+        const current = ring.indexOf(document.activeElement);
+        ring[(current + (event.shiftKey ? ring.length - 1 : 1)) % ring.length].focus();
+      } else if (!event.shiftKey && buttons.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        const next = event.key === 'ArrowDown' ? (index + 1) % buttons.length
+          : (index < 1 ? buttons.length - 1 : index - 1);
+        buttons[next].focus();
+      } else if (!event.shiftKey && !event.repeat && event.key === 'Enter' && document.activeElement === input) {
+        if (buttons.length) executeCommand(buttons[0].dataset.dcAction);
+      } else return;
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    document.body.append(dialog);
+    return { dialog, input, list, message, restoreFocus: null };
+  }
+
+  function closeCommands() {
+    if (!commandPalette?.dialog.open) return false;
+    const { dialog, restoreFocus } = commandPalette;
+    commandPalette.restoreFocus = null;
+    dialog.close();
+    if (restoreFocus instanceof HTMLElement && restoreFocus.isConnected) restoreFocus.focus({ preventScroll: true });
+    return true;
+  }
+
+  state.openCommands = () => {
+    if (mediaDestroyed || !document.body) return false;
+    if (commandPalette && !commandPalette.dialog.isConnected) commandPalette = null;
+    if (commandPalette?.dialog.open) return true;
+    // Don't stack over an existing site modal or take its keyboard focus.
+    if (Array.from(document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]')).some(node =>
+      node !== commandPalette?.dialog && node.getClientRects().length)) return false;
+    commandPalette ||= createCommandPalette();
+    if (!commandPalette) return false;
+    commandPalette.restoreFocus = document.activeElement;
+    commandPalette.input.value = '';
+    fillCommands();
+    try { commandPalette.dialog.showModal(); } catch (_) { commandPalette.restoreFocus = null; return false; }
+    commandPalette.input.focus({ preventScroll: true });
+    return true;
+  };
+  state.closeCommands = closeCommands;
+
   const onKeyDown = (e) => {
     if (e.defaultPrevented || e.isComposing) return;
+    if (e.shiftKey && (e.metaKey !== e.ctrlKey) && !e.altKey && (e.code === 'KeyP' || e.key.toLowerCase() === 'p')) {
+      if (!e.repeat && state.openCommands()) { e.preventDefault(); e.stopPropagation(); }
+      return;
+    }
+    if (commandPalette?.dialog.open && commandPalette.dialog.isConnected) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCommands(); }
+      return;
+    }
     if (e.key === 'Escape') {
       post('escape', {});
       if (isEditableTarget(e.target) && typeof e.target.blur === 'function') {
@@ -2078,6 +1576,7 @@
       }
       return;
     }
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     if (e.key === 'F7' || e.code === 'F7' || e.key === 'MediaTrackPrevious') {
       if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
       e.preventDefault();
@@ -2099,13 +1598,14 @@
       state.next();
       return;
     }
-    if ((e.code === 'Space' || e.key === ' ') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (e.code === 'Space' || e.key === ' ') {
       if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
+      // Let Space activate a focused web control. Only the unoccupied page uses
+      // the global transport shortcut. Keep native tab/keyboard focus in place.
+      const interactive = 'a[href],button,summary,[role="button"],[role="menuitem"],[role="checkbox"],[role="switch"],[role="slider"],[role="radio"],[role="tab"],[role="dialog"]';
+      if (e.target?.closest?.(interactive) || document.activeElement?.closest?.(interactive)) return;
       e.preventDefault();
       e.stopPropagation();
-      if (document.activeElement && document.activeElement !== document.body) {
-        try { document.activeElement.blur(); } catch (_) {}
-      }
       state.togglePlay();
     }
   };
@@ -2135,88 +1635,87 @@
     }, 5000);
   }
 
-  function ensurePlayerBar() {
-    try {
-      const marked = document.querySelector('[data-dc-playerbar]');
-      if (marked && marked.isConnected) return;
-      const el = document.querySelector(selectors.player);
-      if (el) {
-        el.setAttribute('data-dc-player', '');
-        const bar = (el.closest && el.closest(selectors.playerBar)) || el;
-        bar.setAttribute('data-dc-playerbar', '');
-      }
-    } catch (_) {}
-  }
-
   function refresh(scope = document) {
-    if (scope === document) {
-      ensurePlayerBar();
-  
-    }
     tag(scope);
     removeAds(scope);
     removePromotedCards(scope);
     skipAudioAds(scope);
     hookAudio(scope);
-    applyClasses();
-    if (scope === document) { maybePostMeta(); reportPlayerPresence(); }
+    if (scope === document) {
+      applyClasses();
+      syncDock();
+      syncHeader();
+      maybePostMeta();
+      reportPlayerPresence();
+    }
   }
 
+  const metaRegion = '.playbackSoundBadge,.playControls__soundBadge,.listenArtworkWrapper';
+  let metaDirty = false;
   function schedule(nodes) {
-    for (const n of nodes) {
-      if (n instanceof Element) state.pendingNodes.push(n);
-    }
+    for (const n of nodes) if (n instanceof Element) state.pendingNodes.add(n);
     if (state.timer) return;
     state.timer = setTimeout(() => {
       state.timer = 0;
       const batch = state.pendingNodes;
-      state.pendingNodes = [];
-      try {
-        for (const n of batch) {
-          tag(n);
-          removeAds(n);
-          removePromotedCards(n);
-          skipAudioAds(n);
-          hookAudio(n);
-        }
-        cleanupDetachedMedia();
-      } catch (_) {}
-      ensurePlayerBar();
-      if (state.frame) cancelAnimationFrame(state.frame);
-      state.frame = requestAnimationFrame(() => {
-        state.frame = 0;
-        applyClasses();
-      });
-      maybePostMeta();
-    }, 350);
+      state.pendingNodes = new Set();
+      for (const n of batch) {
+        if (!n.isConnected) continue;
+        // The observer often sees both a wrapper and its children in one burst.
+        // Scan the connected ancestor only; never retain removed media/list nodes.
+        let a = n.parentElement;
+        while (a && !batch.has(a)) a = a.parentElement;
+        if (a) continue;
+        if (!metaDirty && (n.matches(metaRegion) || (n.firstElementChild && n.querySelector(metaRegion)))) metaDirty = true;
+        tag(n);
+        removeAds(n);
+        removePromotedCards(n);
+        skipAudioAds(n);
+        hookAudio(n);
+      }
+      cleanupDetachedMedia();
+      syncDock();
+      syncHeader();
+      if (metaDirty) {
+        metaDirty = false;
+        maybePostMeta();
+      }
+    }, 140);
   }
 
   // ── Публичный API window.__diecloude ─────────────────────────────
-  state.set = (key, value) => {
-    state.settings[key] = value;
-    if (key === 'equalizerEnabled' || key === 'equalizerBands' || key === 'equalizerNormalization') {
-      trackedMedias.forEach(m => { if (!eq.elements.has(m)) attachEqualizer(m); });
-      updateEqualizer();
-      resumeEqualizer();
-    }
-    refresh(document);
-  };
+  const visualKeys = new Set(['appearance','accent','accentHex','modernDesign','theme',
+    'artworkHover','roundedCards','focus','adBlock']);
   state.setAll = values => {
-    Object.assign(state.settings, values || {});
-    if ('equalizerEnabled' in (values || {}) || 'equalizerBands' in (values || {}) || 'equalizerNormalization' in (values || {})) {
+    if (!values || typeof values !== 'object') return true;
+    const changed = Object.keys(values).filter(k => {
+      const a = state.settings[k], b = values[k];
+      return Array.isArray(a) && Array.isArray(b) ? a.length !== b.length || a.some((v,i) => v !== b[i]) : a !== b;
+    });
+    if (!changed.length) return true;
+    Object.assign(state.settings, values);
+    if (changed.some(k => k.startsWith('equalizer'))) {
       trackedMedias.forEach(m => { if (!eq.elements.has(m)) attachEqualizer(m); });
       updateEqualizer();
       resumeEqualizer();
     }
-    if (Object.keys(values || {}).every(k => k.startsWith('equalizer'))) return true;
-    if (typeof values?.volume === 'number' || typeof values?.isMuted === 'boolean') {
+    if (changed.includes('volume') || changed.includes('isMuted')) {
       persistVolumeLocal(state.settings.volume, state.settings.isMuted);
       trackedMedias.forEach(m => applyStoredVolumeToMedia(m));
       for (const a of audioElements(document)) applyStoredVolumeToMedia(a);
     }
-    refresh(document);
+    if (changed.some(k => visualKeys.has(k))) {
+      applyClasses();
+      if (changed.includes('modernDesign')) { syncDock(); syncHeader(); }
+      if (changed.includes('adBlock') && state.settings.adBlock) {
+        removeAds(document);
+        removePromotedCards(document);
+        skipAudioAds(document);
+      }
+    }
     return true;
   };
+  state.set = (key, value) => state.setAll({ [key]: value });
   state.refresh = () => refresh(document);
 
   function findPlayControls() {
@@ -2306,19 +1805,8 @@
     return false;
   };
 
-  state.next = () => triggerSkip(
-    '.skipControl__next, .playControls__next, .skipControls__next, button[title*="next" i], button[aria-label*="next" i], button[aria-label*="следующ" i]',
-    state._scNext,
-    'ArrowRight',
-    39
-  );
-
-  state.prev = () => triggerSkip(
-    '.skipControl__previous, .playControls__prev, .playControls__previous, .skipControls__previous, button[title*="prev" i], button[aria-label*="previous" i], button[aria-label*="предыдущ" i]',
-    state._scPrev,
-    'ArrowLeft',
-    37
-  );
+  state.next = () => triggerSkip(nativeControls.next, state._scNext, 'ArrowRight', 39);
+  state.prev = () => triggerSkip(nativeControls.prev, state._scPrev, 'ArrowLeft', 37);
 
   state.nextTrack = state.next;
   state.prevTrack = state.prev;
@@ -2390,6 +1878,9 @@
   };
 
   state.destroy = () => {
+    closeCommands();
+    commandPalette?.dialog.remove();
+    commandPalette = null;
     window.removeEventListener('keydown', onKeyDown, true);
     state.observer?.disconnect();
     if (state.timer) clearTimeout(state.timer);
@@ -2399,18 +1890,35 @@
       state._scrollHandler = null;
     }
     state.timer = 0;
-    state.pendingNodes = [];
-    if (state.frame) cancelAnimationFrame(state.frame);
+    state.pendingNodes.clear();
+    dockObserver?.disconnect();
+    headerObserver?.disconnect();
+    measuredDock = trackedHeader = null;
+    if (systemDark?.removeEventListener) systemDark.removeEventListener('change', applyAppearance);
+    else systemDark?.removeListener?.(applyAppearance);
+    window.removeEventListener('resize', readChromeHeights);
+    root.style.removeProperty('--dc-player-height');
+    root.style.removeProperty('--dc-header-height');
     if (nowPlaying.missingTimer) clearTimeout(nowPlaying.missingTimer);
-    nowPlaying.cleanup.forEach(fn => fn());
-    nowPlaying.cleanup = [];
+    mediaDestroyed = true;
+    for (const ref of boundMediaRefs) {
+      const media = ref.deref();
+      if (media) mediaUnbind.get(media)?.();
+      mediaFinalizer.unregister(ref);
+    }
+    boundMediaRefs.clear();
+    trackedMedias.clear();
+    activeMedia = null;
     document.getElementById(STYLE_ID)?.remove();
     try {
-      document.querySelectorAll?.('[data-dc-playerbar]').forEach(node => node.removeAttribute('data-dc-playerbar'));
+      document.querySelectorAll?.('[data-dc-playerbar]').forEach(node => {
+        node.removeAttribute('data-dc-playerbar');
+        node.removeAttribute('data-dc-player');
+      });
     } catch (_) {}
     root.style.removeProperty('--dc-accent');
     root.style.removeProperty('--dc-accent-border');
-    root.classList.remove('dc-modern','dc-theme','dc-rounded','dc-hover','dc-compact','dc-focus','dc-noads','dc-accent-amber','dc-accent-blue');
+    root.classList.remove('dc-modern','dc-light','dc-theme','dc-rounded','dc-hover','dc-compact','dc-focus','dc-noads','dc-accent-amber','dc-accent-blue');
   };
 
   window.__diecloudeThemeEngine = state;
@@ -2418,16 +1926,22 @@
 
   function boot() {
     root = document.documentElement;
+    systemDark = window.matchMedia?.('(prefers-color-scheme: dark)') || null;
+    if (systemDark?.addEventListener) systemDark.addEventListener('change', applyAppearance);
+    else systemDark?.addListener?.(applyAppearance);
+    if (typeof ResizeObserver !== 'function') window.addEventListener('resize', readChromeHeights);
     addStyle();
     const observeTarget = document.body || root;
     state.observer = new MutationObserver(records => {
       const batch = [];
       for (const record of records) {
+        if (commandPalette?.dialog.contains(record.target)) continue;
+        if (!metaDirty && record.target instanceof Element && record.target.closest(metaRegion)) metaDirty = true;
         for (const node of record.addedNodes) {
           if (node instanceof Element) batch.push(node);
         }
       }
-      if (batch.length) schedule(batch);
+      if (batch.length || metaDirty || (measuredDock && !measuredDock.isConnected) || (trackedHeader && !trackedHeader.isConnected)) schedule(batch);
     });
     if (observeTarget) {
       state.observer.observe(observeTarget, { childList: true, subtree: true });

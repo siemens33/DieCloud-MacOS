@@ -1,112 +1,45 @@
-# DieCloud (Windows Edition)
+# DieCloud для Windows
 
-<div align="center">
+Версия 5.1 использует WPF (.NET 8), Edge WebView2 и общий с macOS движок оформления `../resources/theme-engine.js`. Пресеты и работа эквалайзера зависят от доступности аудио для обработки в Web Audio.
 
-**Версия 5.0.0 · Windows 10 / 11 · 64-bit & ARM64**
+### Установка
 
-*Высокопроизводительный нативный клиент SoundCloud для Windows без Electron.*
+1. В **Параметры → Система → О системе → Тип системы** проверьте архитектуру Windows.
+2. Выберите `DieCloud-Windows-Setup-win-x64.exe` или `DieCloud-Windows-Setup-win-arm64.exe`. Вместо установки можно полностью распаковать соответствующий `DieCloud-Windows-Portable-win-x64.zip` / `DieCloud-Windows-Portable-win-arm64.zip` и запустить `DieCloud.exe` из папки распаковки.
+3. Если WebView2 не установлен, загрузите [WebView2 Evergreen Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) для вашей архитектуры у Microsoft. Нативный загрузчик WebView2 находится в пакете DieCloud, браузерная среда отдельно.
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?logo=windows&logoColor=white)](https://github.com/siemens33/DieCloud-MacOS)
-[![.NET](https://img.shields.io/badge/.NET-8.0%20WPF-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![WebView2](https://img.shields.io/badge/Engine-Microsoft%20WebView2-008AD7?logo=microsoftedge&logoColor=white)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
-[![Audio](https://img.shields.io/badge/Sound-10--Band%20EQ%20%2B%20CORS-FF5500)](https://soundcloud.com)
-[![Discord](https://img.shields.io/badge/Discord-Rich%20Presence-5865F2?logo=discord&logoColor=white)](https://discord.com)
+Данные приложения хранятся в профиле Windows, а не в каталоге установщика: `%APPDATA%\DieCloud` и `%LOCALAPPDATA%\DieCloud`. Портативный архив использует те же каталоги. Не удаляйте их при переходе с 5.0.x.
 
-</div>
+При обновлении с 5.0.0 старый действующий ключ VLESS переносится в список серверов. Если старый профиль содержит неполные настройки, спорный выбор сервера или произвольную конфигурацию Xray в JSON, DieCloud не подключает SoundCloud напрямую без подтверждения. Выберите сервер в настройках VPN или нажмите «Продолжить без VPN» только для этого запуска. Исходная конфигурация остаётся в профиле или точной резервной копии.
 
----
+### Сборка из исходников
 
-## О проекте
+Требуются .NET 8 SDK, PowerShell 7, Python 3.10+ и Inno Setup 6.3+. Запустите из каталога `windows/`:
 
-**DieCloud** — это быстрый, минималистичный и функциональный клиент для SoundCloud. 
-
-В отличие от большинства веб-обёрток, DieCloud не использует ресурсоёмкий Electron. На Windows приложение построено на базе **WPF (.NET 8)** и системного движка **Microsoft WebView2 (Chromium)** с поддержкой эффектов размытия **Windows 11 Mica / Acrylic**, что обеспечивает молниеносный запуск, плавные 60/120 FPS и минимальный расход оперативной памяти.
-
----
-
-## Ключевые возможности
-
-- ⚡ **0% Electron**: Использование встроенного в систему рантайма WebView2. Потребление памяти в 3–5 раз ниже браузерной вкладки.
-- 🎛️ **10-полосный студийный эквалайзер**: Аппаратная обработка Web Audio API (от 32 Гц до 16 кГц) с готовыми пресетами (*Басы, Рок, Электроника, Вокал*) и динамической нормализацией звука (Compressor).
-- 🔄 **Гарантированный CORS-роутинг**: Автоматический перехват `<audio>` элементов с заголовком `anonymous` открывает эквалайзер для **100% треков** без искажений и тишины.
-- 💬 **Discord Rich Presence**: Трансляция названия трека, автора, обложки и прямой ссылки в ваш статус Discord через нативные Windows Named Pipes. Работает «из коробки» (ID встроен) с возможностью указать свой Client ID.
-- 🎚️ **System Media Transport Controls (SMTC)**: Полная интеграция с Windows — мультимедийные клавиши клавиатуры и гарнитур (Play/Pause, Next, Prev), оверлей громкости и управление на экране блокировки.
-- 🛡️ **Изолированный VPN (Xray)**: Встроенное ядро Xray-core перенаправляет трафик через VLESS, VMess, Trojan или Shadowsocks **только внутри DieCloud**, не затрагивая браузеры и другие программы.
-- 🚫 **Умный блокировщик рекламы**: Автоматически подавляет рекламные баннеры, аудиопрероллы и спонсорские карточки.
-- 🎨 **Современный интерфейс в стиле Fluent / Mica**: Тёмная матовая тема, аккуратная полупрозрачная шапка, скругление обложек треков и выезжающая панель настроек.
-
----
-
-## Горячие клавиши
-
-| Действие | Сочетание клавиш |
-|---|---|
-| **Пауза / Воспроизведение** | `Пробел` или `Ctrl + P` |
-| **Следующий трек** | `Ctrl + →` |
-| **Предыдущий трек** | `Ctrl + ←` |
-| **Громче / Тише** | `Alt + ↑` / `Alt + ↓` |
-| **Включить / Выключить звук** | `Alt + M` |
-| **Закрыть панель / оверлей** | `Esc` |
-
----
-
-## Установка и запуск
-
-1. Скачайте свежий `DieCloud-Windows.zip` или единый исполняемый файл `DieCloud.exe` со [страницы релизов](https://github.com/siemens33/DieCloud-MacOS/releases).
-2. Распакуйте в удобное место и запустите `DieCloud.exe`.
-3. Приложение портативно: настройки сохраняются в `%APPDATA%\DieCloud`, а кэш браузера — в `%LOCALAPPDATA%\DieCloud`.
-
----
-
-## Сборка из исходников
-
-Для сборки автономного бинарника потребуется [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
-
-### Вариант 1: Через командную строку (Windows)
-```cmd
-build.bat
-```
-
-### Вариант 2: Через PowerShell
 ```powershell
-.\build.ps1
+.\build.ps1 -Runtime win-x64
+.\build.ps1 -Runtime win-arm64
 ```
 
-Скрипт автоматически скачает бинарник Xray-core v26.3.27 и скомпилирует самодостаточный единый файл `build\DieCloud.exe` со всеми упакованными библиотеками.
+Пакеты появятся в `build/<runtime>/artifacts/`. Не копируйте EXE из ZIP отдельно: он нужен вместе с DLL и ресурсами. Скрипт проверяет SHA-256 загружаемого стороннего архива, архитектуру исполняемых файлов и состав ZIP. Сборка не подтверждает установку или работу WebView2 на целевом компьютере.
 
----
+### Установщик из уже проверенного ZIP
 
-## Архитектура проекта
+Если ZIP этой версии уже собран и проверен, .NET SDK не нужен: достаточно PowerShell 7, Python и официального Inno Setup. Команда использует точный архив с ожидаемой SHA-256, повторно проверяет архитектуру и файлы, затем упаковывает их без сборки .NET и загрузки зависимостей.
 
-```text
-DieCloud-Windows/
-├── src/
-│   ├── App/
-│   │   ├── Program.cs             # Проверка единственного экземпляра (Mutex), DPI
-│   │   ├── App.xaml / .cs         # Стили и ресурсы приложения
-│   │   └── MainWindow.xaml / .cs  # Безрамочное окно Mica, горячие клавиши, панель настроек
-│   ├── Models/
-│   │   └── SettingsState.cs       # Хранение параметров в JSON (%APPDATA%\DieCloud)
-│   ├── Services/
-│   │   ├── DiscordRPC.cs          # IPC по Named Pipes (\\.\pipe\discord-ipc-0)
-│   │   ├── NowPlayingSMTC.cs      # Интеграция с SystemMediaTransportControls
-│   │   └── XrayService.cs         # Фоновый прокси на базе встроенного Xray-core
-│   └── Web/
-│       └── WebViewBridge.cs       # Двусторонний мост между C# и theme-engine.js
-├── resources/
-│   ├── theme-engine.js            # Модульный JS-движок стилизации, эквалайзера и CORS
-│   ├── adblock-rules.json         # Правила блокировки рекламы
-│   └── DieCloudIcon.ico           # Мульти-размерная иконка приложения
-├── build.bat                      # Скрипт сборки под Windows (CMD)
-├── build.ps1                      # Скрипт сборки под Windows (PowerShell)
-└── DieCloud.csproj                # Конфигурация проекта .NET 8 / WPF
+```powershell
+.\build.ps1 -Runtime win-x64 -PortableArchive 'C:\builds\DieCloud-Windows-Portable-win-x64.zip' -PortableSha256 '64_HEX_DIGITS_FROM_VERIFIED_SHA256SUMS'
 ```
 
----
+Для ARM64 укажите `-Runtime win-arm64`, архив ARM64 и его контрольную сумму. Скрипт находит Inno Setup 7 и Inno Setup 6.3+ в `PATH` или в обычной папке установки; для портативной копии можно передать `-CompilerPath 'C:\Tools\Inno Setup 7\ISCC.exe'`. Готовый EXE нужно отдельно проверить на чистой Windows.
 
-<div align="center">
+### Проверка перед выпуском
 
-Разработано с ❤️ для ценителей качественного звука.  
-*DieCloud Project · 2026*
+- Чистый запуск без .NET SDK на Windows x64 и ARM64; предупреждение при отсутствующем WebView2; затем запуск после установки WebView2.
+- Установка поверх 5.0.x, сохранение профиля и настроек, удаление без потери данных пользователя.
+- Окна и панели на 100%, 150% и 200% масштабирования, настройка клавиш и выход из настроек по Esc.
+- Вход в SoundCloud, поиск, очередь, пауза, переключение треков, эквалайзер, восстановление воспроизведения после сна и отключения сети.
 
-</div>
+### CI: компилятор установщиков
+
+На стандартном x64-раннере GitHub используется подписанный Inno Setup 7.1.1. Если его нет, bootstrap скачивает и проверяет закреплённый официальный релиз только при переменной репозитория `DIECLOUD_APPROVE_INNO_711=true`; выставляйте её после согласования лицензии. Установка портативная, в каталоге временных файлов раннера. Эта переменная не разрешает публикацию релиза.
