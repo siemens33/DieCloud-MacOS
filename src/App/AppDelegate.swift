@@ -3,13 +3,18 @@ import WebKit
 import QuartzCore
 import Network
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
     private var progress: NSProgressIndicator!
     private var titleLabel: NSTextField!
-    private var sidePanel: NSVisualEffectView!
-    private var sidePanelTrailing: NSLayoutConstraint!
+    private var sidePanel: NSView!
+    private var sidePanelWidth: NSLayoutConstraint?
+    private var settingsCloseButton: NSButton!
+    private var settingsToolbarButton: ToolbarButton?
+    private weak var focusBeforeSettings: NSView?
+    private var webTrailingToWindow: NSLayoutConstraint!
+    private var webTrailingToSettings: NSLayoutConstraint!
     private var observations: [NSKeyValueObservation] = []
     private var keyEventMonitor: Any?
     private var adBlockRuleList: WKContentRuleList?
@@ -22,14 +27,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     private lazy var themeEngineSource: String = Self.loadThemeEngineSource()
     private var isAppProxyEnabled = false
-    private var adBlockToolbarButton: NSButton?
+    private var adBlockToolbarButton: ToolbarButton?
     private var needsSettingsSync = false
     private var panelVisible = false
 
     private var engineStatusLabel: NSTextField!
-    private var statusBanner: NSVisualEffectView!
+    private var statusBanner: NSView!
     private var statusBannerLabel: NSTextField!
-    private var errorOverlay: NSVisualEffectView!
+    private var errorOverlay: NSView!
     private var errorDetail: NSTextField!
     private var playerMissingAnnounced = false
     private var connectionRetryWorkItem: DispatchWorkItem?
@@ -53,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private func wireNowPlaying() {
         nowPlaying.onArtworkReady = { [weak self] sourceURL, dataURL in
             guard let self,
+                  AppConfig.isSoundCloudPage(self.webView?.url),
                   let json = try? JSONSerialization.data(withJSONObject: [sourceURL, dataURL]),
                   let payload = String(data: json, encoding: .utf8) else { return }
             self.webView?.evaluateJavaScript("window.__diecloude?.setResolvedArtwork(...\(payload))", completionHandler: nil)
@@ -188,22 +194,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.toolbarStyle = .unified
-        window.minSize = AppConfig.minSize
+        window.appearance = settings.appearance.nativeValue
+        window.autorecalculatesKeyViewLoop = true
+        window.contentMinSize = AppConfig.minSize
+        window.delegate = self
+        window.isMovableByWindowBackground = true
         window.collectionBehavior = [.fullScreenPrimary]
         window.setFrameAutosaveName("DieCloudeMainWindow")
-        if !window.setFrameUsingName("DieCloudeMainWindow") { window.center() }
+        let restored = window.setFrameUsingName("DieCloudeMainWindow")
+        if let screen = window.screen ?? NSScreen.main {
+            let minimum = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).size
+            let fitted = MainWindowGeometry.fittedFrame(window.frame, in: screen.visibleFrame,
+                                                        minimum: minimum, restoring: restored)
+            if fitted != window.frame { window.setFrame(fitted, display: false) }
+        } else if !restored {
+            window.center()
+        }
 
-        let root = NSVisualEffectView(frame: frame)
-        root.material = .underWindowBackground
-        root.blendingMode = .behindWindow
-        root.state = .active
+        let root = NativeSurfaceView(fill: NativeTheme.canvas)
+        root.frame = frame
         window.contentView = root
 
-        let toolbar = NSVisualEffectView()
-        toolbar.material = .headerView
-        toolbar.blendingMode = .withinWindow
-        toolbar.wantsLayer = true
-        toolbar.layer?.masksToBounds = false
+        let toolbar = NativeGlassSurface(material: .headerView, cornerRadius: 15, dragsWindow: true)
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(toolbar)
 
@@ -219,7 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             "lock.shield.fill",
             action: #selector(openVPN(_:)),
             target: self,
-            tooltip: "VPN — только DieCloude"
+            tooltip: "VPN — только \(AppConfig.name)"
         )
         let info = SettingsSidePanelBuilder.symbolButton(
             "slider.horizontal.3",
@@ -227,10 +239,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             target: self,
             tooltip: "Настройки (⌘,)"
         )
+        settingsToolbarButton = info
+        info.setAccessibilityLabel("Настройки")
 
         titleLabel = NSTextField(labelWithString: AppConfig.name)
         titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        titleLabel.textColor = .secondaryLabelColor
+        titleLabel.textColor = NativeTheme.label
         titleLabel.alignment = .center
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -252,9 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         toolbar.addSubview(rightButtons)
         toolbar.addSubview(progress)
 
-        let toolbarSeparator = NSView()
-        toolbarSeparator.wantsLayer = true
-        toolbarSeparator.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.06).cgColor
+        let toolbarSeparator = NativeSurfaceView(fill: NativeTheme.divider)
         toolbarSeparator.translatesAutoresizingMaskIntoConstraints = false
         toolbar.addSubview(toolbarSeparator)
 
@@ -287,11 +299,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         let sidePanelOutput = SettingsSidePanelBuilder.build(
             in: root,
-            above: webView,
+            below: toolbar,
             settings: settings,
             target: self,
             toggleAction: #selector(toggleFlag(_:)),
             accentAction: #selector(changeAccent(_:)),
+            appearanceAction: #selector(changeAppearance(_:)),
             equalizerAction: #selector(changeEqualizer(_:)),
             discordIdAction: #selector(changeDiscordClientID(_:)),
             openVPNAction: #selector(openVPN(_:)),
@@ -300,14 +313,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             closeAction: #selector(toggleInfoPanel(_:))
         )
         sidePanel = sidePanelOutput.panel
-        sidePanelTrailing = sidePanelOutput.trailingConstraint
+        sidePanelWidth = sidePanelOutput.panelWidthConstraint
+        settingsCloseButton = sidePanelOutput.closeButton
         engineStatusLabel = sidePanelOutput.engineStatusLabel
+        webTrailingToWindow = webView.trailingAnchor.constraint(equalTo: root.trailingAnchor)
+        webTrailingToSettings = webView.trailingAnchor.constraint(equalTo: sidePanel.leadingAnchor)
 
         NSLayoutConstraint.activate([
             toolbar.topAnchor.constraint(equalTo: root.topAnchor),
             toolbar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            toolbar.heightAnchor.constraint(equalToConstant: 44),
+            toolbar.heightAnchor.constraint(equalToConstant: 48),
             titleLabel.centerXAnchor.constraint(equalTo: toolbar.centerXAnchor),
             titleLabel.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
             titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: toolbar.leadingAnchor, constant: 80),
@@ -320,7 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             progress.heightAnchor.constraint(equalToConstant: 2),
             webView.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
             webView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            webTrailingToWindow,
             webView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             toolbarSeparator.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
             toolbarSeparator.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor),
@@ -328,6 +344,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             toolbarSeparator.heightAnchor.constraint(equalToConstant: 1)
         ])
         window.makeKeyAndOrderFront(nil)
+    }
+
+    // The standard green button keeps Spaces/fullscreen; Option-click and the Window menu use native zoom.
+    func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
+        window.screen?.visibleFrame ?? newFrame
+    }
+
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        let proposedContent = sender.contentRect(forFrameRect: NSRect(origin: .zero, size: frameSize))
+        fitSettingsPanel(to: proposedContent.width)
+        return frameSize
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let resized = notification.object as? NSWindow, let content = resized.contentView else { return }
+        fitSettingsPanel(to: content.bounds.width)
+    }
+
+    private func fitSettingsPanel(to contentWidth: CGFloat) {
+        guard let sidePanelWidth else { return }
+        let width = MainWindowGeometry.settingsPanelWidth(for: contentWidth)
+        if sidePanelWidth.constant != width { sidePanelWidth.constant = width }
     }
 
     private func observeWebView() {
@@ -375,16 +413,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private func syncAdBlockToolbarButton() {
         guard let button = adBlockToolbarButton else { return }
         let on = settings.value(for: "adBlock") == true
-        button.contentTintColor = on ? .controlAccentColor : nil
+        button.showsActiveState = on
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        if let image = NSImage(systemSymbolName: on ? "hand.raised.fill" : "hand.raised", accessibilityDescription: nil) {
+            button.image = image.withSymbolConfiguration(config) ?? image
+        }
         button.toolTip = on
             ? "Режим без рекламы включён (⌘⇧A)"
             : "Режим без рекламы выключен (⌘⇧A)"
-        button.alphaValue = on ? 1 : 0.6
+        button.setAccessibilityLabel(button.toolTip)
     }
 
     // MARK: - Мост в theme-engine.js
 
     private func pushAllSettings() {
+        guard AppConfig.isSoundCloudPage(webView.url) else { return }
         let json = settings.json
         webView.evaluateJavaScript("window.__diecloude?.setAll(\(json))") { [weak self] result, _ in
             if result == nil { self?.needsSettingsSync = true }
@@ -392,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     private func applySetting(_ jsKey: String, value: Bool) {
+        guard AppConfig.isSoundCloudPage(webView.url) else { return }
         let payload = (try? JSONSerialization.data(withJSONObject: [jsKey: value])) ?? Data()
         let json = String(data: payload, encoding: .utf8) ?? "{}"
         webView.evaluateJavaScript("window.__diecloude?.setAll(\(json))") { [weak self] result, _ in
@@ -404,8 +448,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     private func ensureThemeEngine(completion: ((Bool) -> Void)? = nil) {
+        guard AppConfig.isSoundCloudPage(webView.url) else {
+            completion?(false)
+            return
+        }
         webView.evaluateJavaScript("typeof window.__diecloude") { [weak self] result, _ in
-            guard let self else { completion?(false); return }
+            guard let self, AppConfig.isSoundCloudPage(self.webView.url) else { completion?(false); return }
             if (result as? String) == "object" {
                 completion?(true)
                 return
@@ -429,7 +477,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     private func featureJavaScript() -> String {
-        themeEngineSource.replacingOccurrences(of: "__SETTINGS__", with: settings.json)
+        let source = themeEngineSource.replacingOccurrences(of: "__SETTINGS__", with: settings.json)
+        // The shared engine checks the host; keep fixture and nonstandard origins out of the app.
+        return """
+        (() => {
+          const url = new URL(window.location.href);
+          if (url.protocol !== 'https:' || url.port || url.username || url.password) return;
+          \(source)
+        })();
+        """
     }
 
     // MARK: - Переключатели настроек
@@ -461,7 +517,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 settings.setEqualizer(enabled: toggle.state == .on)
             }
         } else if let popup = sender as? NSPopUpButton {
-                let keys = SettingsState.equalizerPresetKeys
+            let keys = SettingsState.equalizerPresetKeys
             if keys.indices.contains(popup.indexOfSelectedItem),
                let bands = SettingsState.equalizerPresets[keys[popup.indexOfSelectedItem]] {
                 settings.setEqualizer(bands: bands)
@@ -473,6 +529,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             settings.setEqualizer(bands: bands)
         }
         settings.syncEqualizerControls()
+        guard AppConfig.isSoundCloudPage(webView.url) else { return }
         let audio: [String: Any] = ["equalizerEnabled": settings.equalizerEnabled,
                                    "equalizerBands": settings.equalizerBands,
                                    "equalizerNormalization": settings.equalizerNormalization]
@@ -491,6 +548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     @objc private func resetDesignSettings(_ sender: Any?) {
         settings.resetDesign()
+        applyNativeAppearance()
         pushAllSettings()
     }
 
@@ -510,14 +568,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     private func setPanelVisible(_ visible: Bool) {
+        guard visible != panelVisible else { return }
         panelVisible = visible
-        sidePanelTrailing.constant = visible ? -18 : 500
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.38
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.175, 0.885, 0.32, 1.1)
-            sidePanel.animator().alphaValue = visible ? 1 : 0
+        settingsToolbarButton?.showsActiveState = visible
+        settingsToolbarButton?.setAccessibilityHelp(visible ? "Закрыть настройки" : "Открыть настройки")
+        if visible {
+            fitSettingsPanel(to: window.contentView?.bounds.width ?? window.frame.width)
+            focusBeforeSettings = window.firstResponder as? NSView
+            webTrailingToWindow.isActive = false
+            webTrailingToSettings.isActive = true
+            reveal(sidePanel)
             window.contentView?.layoutSubtreeIfNeeded()
+            window.recalculateKeyViewLoop()
+            window.makeFirstResponder(settingsCloseButton)
+        } else {
+            if let focused = window.firstResponder as? NSView, focused.isDescendant(of: sidePanel) {
+                let previous = focusBeforeSettings.flatMap { $0.window === window ? $0 : nil }
+                let fallback: NSView = settingsToolbarButton.map { $0 as NSView } ?? webView
+                if !window.makeFirstResponder(previous ?? fallback) {
+                    window.makeFirstResponder(webView)
+                }
+            }
+            focusBeforeSettings = nil
+            // Сначала скрываем колонку, затем расширяем живой WebView, ничего не перекрывая.
+            sidePanel.isHidden = true
+            webTrailingToSettings.isActive = false
+            webTrailingToWindow.isActive = true
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.recalculateKeyViewLoop()
         }
+    }
+
+    @objc private func changeAppearance(_ sender: NSPopUpButton) {
+        let choices = SettingsState.Appearance.allCases
+        guard choices.indices.contains(sender.indexOfSelectedItem) else { return }
+        settings.setAppearance(choices[sender.indexOfSelectedItem])
+        applyNativeAppearance()
+        pushAllSettings()
+    }
+
+    private func applyNativeAppearance() {
+        let appearance = settings.appearance.nativeValue
+        window.appearance = appearance
+        vpnController?.window?.appearance = appearance
     }
 
     @objc private func changeAccent(_ sender: Any) {
@@ -540,54 +633,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private func setEngineStatus(found: Bool) {
         guard let label = engineStatusLabel else { return }
         if found {
-            label.stringValue = "● Применяется сразу, без перезагрузки"
+            label.stringValue = "Изменения оформления применяются сразу"
             if !statusBanner.isHidden { hideStatusBanner(nil) }
         } else {
             label.stringValue = "Панель плеера не найдена — SoundCloud изменил разметку"
             if !playerMissingAnnounced {
                 playerMissingAnnounced = true
-                showStatusBanner("DieCloude не нашёл панель плеера: SoundCloud изменил разметку. Оформление может применяться не полностью.")
+                showStatusBanner("\(AppConfig.name) не нашёл панель плеера. Некоторые элементы могут остаться в исходном оформлении SoundCloud.")
             }
         }
     }
 
     // MARK: - Баннер и оверлей ошибки
 
+    // Длина сообщения или предпочтительная ширина карточки не должны расширять окно.
+    private static let diagnosticWidthPriority = NSLayoutConstraint.Priority(
+        rawValue: NSLayoutConstraint.Priority.fittingSizeCompression.rawValue - 1
+    )
+
     private func buildStatusBanner(in root: NSView) {
-        statusBanner = NSVisualEffectView()
-        statusBanner.material = .hudWindow
-        statusBanner.appearance = NSAppearance(named: .darkAqua)
-        statusBanner.blendingMode = .withinWindow
-        statusBanner.state = .active
-        statusBanner.wantsLayer = true
-        statusBanner.layer?.cornerRadius = 12
-        statusBanner.layer?.masksToBounds = true
-        statusBanner.layer?.borderWidth = 1
-        statusBanner.layer?.borderColor = NSColor.separatorColor.cgColor
+        statusBanner = NativeSurfaceView(fill: NativeTheme.raised, stroke: NativeTheme.divider, radius: 12)
         statusBanner.translatesAutoresizingMaskIntoConstraints = false
         statusBanner.isHidden = true
 
-        statusBannerLabel = NSTextField(labelWithString: "")
-        statusBannerLabel.font = .systemFont(ofSize: 12)
-        statusBannerLabel.textColor = .labelColor
-        statusBannerLabel.lineBreakMode = .byTruncatingTail
+        statusBannerLabel = NSTextField(wrappingLabelWithString: "")
+        statusBannerLabel.font = .systemFont(ofSize: 13)
+        statusBannerLabel.textColor = NativeTheme.label
+        statusBannerLabel.maximumNumberOfLines = 0
+        statusBannerLabel.setContentCompressionResistancePriority(Self.diagnosticWidthPriority, for: .horizontal)
         statusBannerLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let ok = NSButton(title: "Понятно", target: self, action: #selector(hideStatusBanner))
         ok.bezelStyle = .rounded
         ok.controlSize = .small
+        ok.translatesAutoresizingMaskIntoConstraints = false
 
         statusBanner.addSubview(statusBannerLabel)
         statusBanner.addSubview(ok)
         root.addSubview(statusBanner)
         NSLayoutConstraint.activate([
-            statusBanner.topAnchor.constraint(equalTo: root.topAnchor, constant: 60),
-            statusBanner.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
+            statusBanner.topAnchor.constraint(equalTo: webView.topAnchor, constant: 12),
+            statusBanner.leadingAnchor.constraint(equalTo: webView.leadingAnchor, constant: 16),
+            statusBanner.trailingAnchor.constraint(lessThanOrEqualTo: webView.trailingAnchor, constant: -16),
             statusBanner.widthAnchor.constraint(lessThanOrEqualToConstant: 620),
-            statusBanner.heightAnchor.constraint(equalToConstant: 38),
+            statusBanner.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             statusBannerLabel.leadingAnchor.constraint(equalTo: statusBanner.leadingAnchor, constant: 14),
+            statusBannerLabel.topAnchor.constraint(greaterThanOrEqualTo: statusBanner.topAnchor, constant: 8),
+            statusBannerLabel.bottomAnchor.constraint(lessThanOrEqualTo: statusBanner.bottomAnchor, constant: -8),
             statusBannerLabel.centerYAnchor.constraint(equalTo: statusBanner.centerYAnchor),
-            statusBannerLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 470),
             ok.leadingAnchor.constraint(equalTo: statusBannerLabel.trailingAnchor, constant: 12),
             ok.trailingAnchor.constraint(equalTo: statusBanner.trailingAnchor, constant: -10),
             ok.centerYAnchor.constraint(equalTo: statusBanner.centerYAnchor)
@@ -596,42 +689,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     private func showStatusBanner(_ text: String) {
         statusBannerLabel.stringValue = text
-        statusBanner.isHidden = false
-        statusBanner.alphaValue = 0
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.25
-            statusBanner.animator().alphaValue = 1
-        }
+        reveal(statusBanner)
     }
 
     @objc private func hideStatusBanner(_ sender: Any?) {
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.2
-            statusBanner.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            self?.statusBanner.isHidden = true
-        })
+        statusBanner.isHidden = true
     }
 
     private func buildErrorOverlay(in root: NSView) {
-        errorOverlay = NSVisualEffectView()
-        errorOverlay.material = .underWindowBackground
-        errorOverlay.blendingMode = .behindWindow
-        errorOverlay.state = .active
+        errorOverlay = NativeSurfaceView(fill: NativeTheme.canvas)
         errorOverlay.translatesAutoresizingMaskIntoConstraints = false
         errorOverlay.isHidden = true
 
         let icon = NSImageView()
         icon.image = NSImage(systemSymbolName: "wifi.exclamationmark", accessibilityDescription: "Нет соединения")
-        icon.contentTintColor = .secondaryLabelColor
+        icon.contentTintColor = NativeTheme.muted
         icon.translatesAutoresizingMaskIntoConstraints = false
 
-        let title = NSTextField(labelWithString: "Нет соединения с SoundCloud")
+        let title = NSTextField(wrappingLabelWithString: "Нет соединения с SoundCloud")
         title.font = .systemFont(ofSize: 18, weight: .semibold)
+        title.textColor = NativeTheme.label
+        title.alignment = .center
+        title.setContentCompressionResistancePriority(Self.diagnosticWidthPriority, for: .horizontal)
         errorDetail = NSTextField(wrappingLabelWithString: "")
-        errorDetail.textColor = .secondaryLabelColor
+        errorDetail.textColor = NativeTheme.muted
         errorDetail.font = .systemFont(ofSize: 13)
         errorDetail.alignment = .center
+        errorDetail.setContentCompressionResistancePriority(Self.diagnosticWidthPriority, for: .horizontal)
 
         let retry = NSButton(title: "Повторить", target: self, action: #selector(retryConnection))
         retry.bezelStyle = .rounded
@@ -650,40 +734,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         errorOverlay.addSubview(stack)
         root.addSubview(errorOverlay, positioned: .above, relativeTo: nil)
+        let preferredWidth = stack.widthAnchor.constraint(equalToConstant: 420)
+        preferredWidth.priority = Self.diagnosticWidthPriority
         NSLayoutConstraint.activate([
             errorOverlay.topAnchor.constraint(equalTo: webView.topAnchor),
-            errorOverlay.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            errorOverlay.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            errorOverlay.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            errorOverlay.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
+            errorOverlay.trailingAnchor.constraint(equalTo: webView.trailingAnchor),
+            errorOverlay.bottomAnchor.constraint(equalTo: webView.bottomAnchor),
             stack.centerXAnchor.constraint(equalTo: errorOverlay.centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: errorOverlay.centerYAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: errorOverlay.widthAnchor, constant: -32),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+            preferredWidth,
             icon.widthAnchor.constraint(equalToConstant: 44),
             icon.heightAnchor.constraint(equalToConstant: 44),
-            errorDetail.widthAnchor.constraint(lessThanOrEqualToConstant: 420)
+            title.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            errorDetail.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
     }
 
     private func showConnectionError(_ error: NSError) {
         errorDetail.stringValue = error.localizedDescription
-        errorOverlay.isHidden = false
-        errorOverlay.alphaValue = 0
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.25
-            errorOverlay.animator().alphaValue = 1
-        }
+        reveal(errorOverlay)
     }
 
     private func hideConnectionError() {
         connectionRetryWorkItem?.cancel()
         connectionRetryWorkItem = nil
-        guard !errorOverlay.isHidden else { return }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.2
-            errorOverlay.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            self?.errorOverlay.isHidden = true
-        })
+        errorOverlay.isHidden = true
+    }
+
+    private func reveal(_ view: NSView) {
+        guard view.isHidden else { return }
+        view.isHidden = false
+        if NativeTheme.reduceMotion || NativeTheme.reduceTransparency {
+            view.alphaValue = 1
+        } else {
+            view.alphaValue = 0.20
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                view.animator().alphaValue = 1
+            }
+        }
     }
 
     @objc private func retryConnection(_ sender: Any?) {
@@ -696,6 +789,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     // MARK: - Управление плеером (Space / ⌥Space / ⌘← / ⌘→ / ⌥← / ⌥→ / ⌘↑ / ⌘↓ / ⌘⌥M / ⌘L)
+
+    @objc func openPlayerCommands(_ sender: Any?) {
+        guard let webView, AppConfig.isSoundCloudPage(webView.url) else { return }
+        if panelVisible { setPanelVisible(false) }
+        window.makeFirstResponder(webView)
+        runPlayerScript("window.__diecloude?.openCommands?.()")
+    }
 
     @objc func playerTogglePlay(_ sender: Any?) {
         if let responder = window.firstResponder, responder is NSTextView {
@@ -714,6 +814,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     @objc func playerToggleLike(_ sender: Any?) { runPlayerScript(PlayerScripts.toggleLike) }
 
     private func runPlayerScript(_ script: String) {
+        guard AppConfig.isSoundCloudPage(webView.url) else { return }
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
@@ -721,10 +822,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     private func showWelcomeIfNeeded() {
         let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: DefaultsKey.welcome) else { return }
+        guard !DefaultsKey.hasSeenWelcome(defaults) else { return }
         let alert = NSAlert()
         alert.icon = NSApp.applicationIconImage
-        alert.messageText = "DieCloude \(AppConfig.version)"
+        alert.messageText = "\(AppConfig.name) \(AppConfig.displayVersion)"
         alert.informativeText = bundledReleaseNotes()
         alert.addButton(withTitle: "Начать слушать")
         alert.addButton(withTitle: "Подробнее")
@@ -768,12 +869,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // MARK: - Сервисы: VPN и обновления
 
     private func configureBackgroundServices() {
-        let controller = VPNWindowController()
+        let controller = VPNWindowController(appearance: settings.appearance.nativeValue)
         controller.onProxyChanged = { [weak self] enabled, port in
             self?.applyPerAppProxy(enabled: enabled, port: port)
         }
         vpnController = controller
-        controller.window?.appearance = NSAppearance(named: .darkAqua)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak controller] in
             controller?.attemptAutoConnect()
         }
@@ -843,15 +943,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     @objc func reloadPage(_ sender: Any?) { webView.reload() }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let request = navigationAction.request as URLRequest? { webView.load(request) }
+        if navigationAction.targetFrame == nil, allowsWebNavigation(to: navigationAction.request.url) {
+            webView.load(navigationAction.request)
+        }
         return nil
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
-        switch url.scheme?.lowercased() {
-        case "http", "https", "about", "blob": decisionHandler(.allow)
-        default: NSWorkspace.shared.open(url); decisionHandler(.cancel)
+        decisionHandler(allowsWebNavigation(to: navigationAction.request.url) ? .allow : .cancel)
+    }
+
+    private func allowsWebNavigation(to url: URL?) -> Bool {
+        switch url?.scheme?.lowercased() {
+        // Keep OAuth HTTPS redirects and in-WebView blob/about navigation; never dispatch unknown schemes to macOS.
+        case "http", "https", "about", "blob": return true
+        default: return false
         }
     }
 

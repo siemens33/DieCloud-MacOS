@@ -15,7 +15,9 @@ public partial class VpnWindow : Window
     private readonly SettingsState _settings;
     private readonly XrayService _xrayService;
     public bool AllowClose { get; set; }
+    internal bool PlaybackUsesLocalProxy { get; set; }
     public event Action<bool, string>? OnProxyStateChanged;
+    internal event Action? OnPlaybackProxyRestoreFailed;
 
     public VpnWindow(SettingsState settings, XrayService xrayService)
     {
@@ -52,21 +54,16 @@ public partial class VpnWindow : Window
         ChkAutoConnect.IsChecked = _settings.VpnAutoConnect;
 
         RefreshServerList();
-
-        // Select previously chosen server
-        if (!string.IsNullOrEmpty(_settings.SelectedVpnServerUri))
-        {
-            var selected = _settings.VpnServers.FirstOrDefault(s => s.RawURI == _settings.SelectedVpnServerUri);
-            if (selected != null) LstServers.SelectedItem = selected;
-        }
-
         UpdateUiState();
     }
 
     private void RefreshServerList()
     {
+        var selectedUri = (LstServers.SelectedItem as VPNServer)?.RawURI ?? _settings.SelectedVpnServerUri;
         LstServers.ItemsSource = null;
         LstServers.ItemsSource = _settings.VpnServers;
+        if (!string.IsNullOrEmpty(selectedUri))
+            LstServers.SelectedItem = _settings.VpnServers.FirstOrDefault(s => s.RawURI == selectedUri);
     }
 
     private void UpdateUiState()
@@ -74,19 +71,19 @@ public partial class VpnWindow : Window
         bool running = _xrayService.IsRunning && _settings.VPNEnabled;
         if (running)
         {
-            StatusDot.Foreground = new SolidColorBrush(Color.FromRgb(40, 167, 69)); // Green
+            StatusDot.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "AccentColorBrush");
             TxtStatus.Text = string.IsNullOrEmpty(_xrayService.CurrentServerName)
                 ? "VPN подключён"
                 : $"Подключено: {_xrayService.CurrentServerName}";
             BtnToggleConnect.Content = "Отключить";
-            BtnToggleConnect.Background = new SolidColorBrush(Color.FromRgb(220, 53, 69)); // Red
+
         }
         else
         {
-            StatusDot.Foreground = new SolidColorBrush(Color.FromRgb(108, 117, 125)); // Gray
+            StatusDot.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextSecondaryBrush");
             TxtStatus.Text = "VPN выключен";
             BtnToggleConnect.Content = "Подключить";
-            BtnToggleConnect.Background = new SolidColorBrush(Color.FromRgb(255, 85, 0)); // Accent
+
         }
     }
 
@@ -156,16 +153,29 @@ public partial class VpnWindow : Window
     {
         if (_xrayService.IsRunning && _settings.VPNEnabled)
         {
-            _xrayService.Stop();
+            if (!_xrayService.TryStop())
+            {
+                TxtStatus.Text = "Не удалось отключить VPN. Попробуйте ещё раз.";
+                return;
+            }
             _settings.VPNEnabled = false;
             _settings.Save();
             UpdateUiState();
+
+            // Only an explicit disconnect may restore direct playback. If WebView2 was
+            // never configured to use the app's listener, there is nothing to restore.
+            if (PlaybackUsesLocalProxy && !_xrayService.StartDirectMode())
+            {
+                TxtStatus.Text = "VPN выключен, но плеер не удалось переподключить. Перезапустите DieCloud.";
+                OnPlaybackProxyRestoreFailed?.Invoke();
+                return;
+            }
+
             OnProxyStateChanged?.Invoke(false, "");
             return;
         }
 
-        var server = LstServers.SelectedItem as VPNServer ?? _settings.VpnServers.FirstOrDefault();
-        if (server == null)
+        if (LstServers.SelectedItem is not VPNServer server)
         {
             TxtStatus.Text = "Выберите сервер из списка";
             return;
@@ -191,11 +201,8 @@ public partial class VpnWindow : Window
         {
             // Ensure Xray-core binary is available
             bool ready = await _xrayService.EnsureXrayAvailableAsync(msg => Dispatcher.Invoke(() => TxtStatus.Text = msg));
-            if (!ready)
-            {
-                TxtStatus.Text = "Ошибка: не удалось найти или загрузить Xray-core";
-                return;
-            }
+            // The availability check already displayed the package-repair instructions.
+            if (!ready) return;
 
             bool ok = _xrayService.Start(server);
             if (ok)

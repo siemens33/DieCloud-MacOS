@@ -1,0 +1,107 @@
+{
+  "versions": [
+    {"raw": "v5.1.0", "normalized": "5.1.0"},
+    {"raw": "5.1", "normalized": "5.1.0"},
+    {"raw": "V5.1", "normalized": "5.1.0"},
+    {"raw": "0.0", "normalized": "0.0.0"},
+    {"raw": "v5.1.10", "normalized": "5.1.10"},
+    {"raw": "5.1.0-rc.1", "normalized": null},
+    {"raw": "5.1.0+local", "normalized": null},
+    {"raw": "5.1.0.0", "normalized": null},
+    {"raw": "5..1", "normalized": null},
+    {"raw": "5.1.", "normalized": null},
+    {"raw": "5.01.0", "normalized": null},
+    {"raw": "v-5.1", "normalized": null},
+    {"raw": " vv5.1", "normalized": null},
+    {"raw": "vv5.1", "normalized": null},
+    {"raw": "+5.1", "normalized": null},
+    {"raw": "5.①.0", "normalized": null},
+    {"raw": "2147483648.1", "normalized": null},
+    {"raw": "", "normalized": null}
+  ],
+  "suites": [
+    {
+      "name": "Numeric order, stable versions, exact platform, installer priority",
+      "releases": [
+        {"tag_name": "v5.1.2", "draft": false, "prerelease": false, "assets": [{"name": "DieCloud-macos-universal.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.2/DieCloud-macos-universal.dmg"}, {"name": "DieCloud-Windows-Setup-win-x64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.2/DieCloud-Windows-Setup-win-x64.exe"}, {"name": "DieCloud-Windows-Setup-win-arm64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.2/DieCloud-Windows-Setup-win-arm64.exe"}]},
+        {"tag_name": "v6.0.0", "draft": true, "prerelease": false, "assets": [{"name": "DieCloud-macos-universal.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v6.0.0/DieCloud-macos-universal.dmg"}, {"name": "DieCloud-Windows-Setup-win-arm64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v6.0.0/DieCloud-Windows-Setup-win-arm64.exe"}, {"name": "DieCloud-Windows-Setup-win-x64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v6.0.0/DieCloud-Windows-Setup-win-x64.exe"}]},
+        {"tag_name": "v7.0.0", "draft": false, "prerelease": true, "assets": [{"name": "DieCloud-macos-universal.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v7.0.0/DieCloud-macos-universal.dmg"}, {"name": "DieCloud-Windows-Setup-win-arm64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v7.0.0/DieCloud-Windows-Setup-win-arm64.exe"}, {"name": "DieCloud-Windows-Setup-win-x64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v7.0.0/DieCloud-Windows-Setup-win-x64.exe"}]},
+        {"tag_name": "v8.0.0-rc.1", "draft": false, "prerelease": false, "assets": [{"name": "DieCloud-macos-universal.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v8.0.0-rc.1/DieCloud-macos-universal.dmg"}, {"name": "DieCloud-Windows-Setup-win-arm64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v8.0.0-rc.1/DieCloud-Windows-Setup-win-arm64.exe"}, {"name": "DieCloud-Windows-Setup-win-x64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v8.0.0-rc.1/DieCloud-Windows-Setup-win-x64.exe"}]},
+        {"tag_name": "v5.1.10", "draft": false, "prerelease": false, "assets": [{"name": "DieCloud-Windows-Portable-win-arm64.zip", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.10/DieCloud-Windows-Portable-win-arm64.zip"}, {"name": "DieCloud-Windows-Portable-win-x64.zip", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.10/DieCloud-Windows-Portable-win-x64.zip"}, {"name": "DieCloud-macos-universal.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.10/DieCloud-macos-universal.dmg"}, {"name": "DieCloud-Windows-Setup-win-arm64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.10/DieCloud-Windows-Setup-win-arm64.exe"}, {"name": "DieCloud-Windows-Setup-win-x64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.10/DieCloud-Windows-Setup-win-x64.exe"}], "body": "Stable 5.1.10"},
+        {"tag_name": "v5.2.0", "draft": false, "prerelease": false, "assets": [{"name": "DieCloud-macos-universal.dmg", "state": "uploaded", "size": 0, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.0/DieCloud-macos-universal.dmg"}, {"name": "DieCloud-Windows-Setup-win-x64.exe", "state": "open", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.0/DieCloud-Windows-Setup-win-x64.exe"}, {"name": "DieCloud-Windows-Setup-win-arm64.exe", "state": "uploaded", "size": "1024", "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.0/DieCloud-Windows-Setup-win-arm64.exe"}, {"name": "DieCloud-MacOS-source.zip", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.0/DieCloud-MacOS-source.zip"}]},
+        {"tag_name": "v8.1.0", "draft": null, "prerelease": false, "assets": [{"name": "DieCloud-macos-universal.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v8.1.0/DieCloud-macos-universal.dmg"}, {"name": "DieCloud-Windows-Setup-win-arm64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v8.1.0/DieCloud-Windows-Setup-win-arm64.exe"}, {"name": "DieCloud-Windows-Setup-win-x64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v8.1.0/DieCloud-Windows-Setup-win-x64.exe"}]},
+        {"tag_name": "v8.2.0", "draft": false, "assets": [{"name": "DieCloud-macos-universal.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v8.2.0/DieCloud-macos-universal.dmg"}, {"name": "DieCloud-Windows-Setup-win-arm64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v8.2.0/DieCloud-Windows-Setup-win-arm64.exe"}, {"name": "DieCloud-Windows-Setup-win-x64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v8.2.0/DieCloud-Windows-Setup-win-x64.exe"}]},
+        null
+      ],
+      "checks": [
+        {"platform": "macos", "current": "5.0.3", "status": "available", "tag": "v5.1.10", "asset": "DieCloud-macos-universal.dmg"},
+        {"platform": "windows-x64", "current": "5.0.2", "status": "available", "tag": "v5.1.10", "asset": "DieCloud-Windows-Setup-win-x64.exe"},
+        {"platform": "windows-arm64", "current": "5.0.2", "status": "available", "tag": "v5.1.10", "asset": "DieCloud-Windows-Setup-win-arm64.exe"},
+        {"platform": "windows-other", "current": "5.0.2", "status": "unavailable"},
+        {"platform": "macos", "current": "5.1.10", "status": "unavailable"},
+        {"platform": "windows-x64", "current": "5.1.10", "status": "unavailable"},
+        {"platform": "windows-arm64", "current": "5.1.10", "status": "unavailable"},
+        {"platform": "macos", "current": "5.2.0", "status": "current"},
+        {"platform": "windows-x64", "current": "5.2.0", "status": "current"},
+        {"platform": "windows-arm64", "current": "5.2.0", "status": "current"}
+      ]
+    },
+    {
+      "name": "Recognized 5.0.x legacy DMG only",
+      "releases": [
+        {"tag_name": "v5.1.0", "draft": false, "prerelease": false, "assets": [{"name": "DieCloude.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/DieCloude.dmg"}, {"name": "DieCloud-Setup.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/DieCloud-Setup.exe"}, {"name": "Other.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/Other.dmg"}, {"name": "source.zip", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/source.zip"}]},
+        {"tag_name": "v5.0.3", "draft": false, "prerelease": false, "assets": [{"name": "SomethingElse.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.0.3/SomethingElse.dmg"}, {"name": "source.zip", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.0.3/source.zip"}, {"name": "DieCloude.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.0.3/DieCloude.dmg"}]}
+      ],
+      "checks": [
+        {"platform": "macos", "current": "5.0.2", "status": "available", "tag": "v5.0.3", "asset": "DieCloude.dmg"},
+        {"platform": "macos", "current": "5.0.3", "status": "unavailable"},
+        {"platform": "windows-x64", "current": "5.0.2", "status": "unavailable"},
+        {"platform": "windows-arm64", "current": "5.0.2", "status": "unavailable"}
+      ]
+    },
+    {
+      "name": "Exact portable and trusted GitHub path; no opposite architecture fallback",
+      "releases": [
+        {"tag_name": "v5.1", "draft": false, "prerelease": false, "assets": [{"name": "DieCloud-Windows-Setup-win-x64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com.example.invalid/DieCloud-Windows-Setup-win-x64.exe"}, {"name": "DieCloud-Windows-Setup-win-arm64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/Other/releases/download/v5.1/DieCloud-Windows-Setup-win-arm64.exe"}, {"name": "DieCloud-Windows-Portable-win-x64.zip", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1/DieCloud-Windows-Portable-win-x64.zip"}, {"name": "DieCloud-macos-universal.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1/DieCloud-macos-universal.dmg?something=bad"}, null]}
+      ],
+      "checks": [
+        {"platform": "macos", "current": "5.0.3", "status": "unavailable"},
+        {"platform": "windows-x64", "current": "5.0.2", "status": "available", "tag": "v5.1", "asset": "DieCloud-Windows-Portable-win-x64.zip"},
+        {"platform": "windows-x64", "current": "5.1.0", "status": "current"},
+        {"platform": "windows-arm64", "current": "5.0.2", "status": "unavailable"}
+      ]
+    },
+    {
+      "name": "Newer stable release missing assets",
+      "releases": [
+        {"tag_name": "v5.2.0", "draft": false, "prerelease": false, "assets": null},
+        {"tag_name": "v5.1.0", "draft": false, "prerelease": false, "assets": [{"name": "DieCloud-macos-universal.dmg", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/DieCloud-macos-universal.dmg"}, {"name": "DieCloud-Windows-Setup-win-arm64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/DieCloud-Windows-Setup-win-arm64.exe"}, {"name": "DieCloud-Windows-Setup-win-x64.exe", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/DieCloud-Windows-Setup-win-x64.exe"}]}
+      ],
+      "checks": [
+        {"platform": "macos", "current": "5.1.0", "status": "unavailable"},
+        {"platform": "windows-x64", "current": "5.1.0", "status": "unavailable"},
+        {"platform": "windows-arm64", "current": "5.0.3", "status": "available", "tag": "v5.1.0", "asset": "DieCloud-Windows-Setup-win-arm64.exe"}
+      ]
+    },
+    {
+      "name": "Both Windows architectures with portable packages only",
+      "releases": [
+        {"tag_name": "v5.1.0", "draft": false, "prerelease": false, "assets": [{"name": "DieCloud-Windows-Portable-win-x64.zip", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/DieCloud-Windows-Portable-win-x64.zip"}, {"name": "DieCloud-Windows-Portable-win-arm64.zip", "state": "uploaded", "size": 1024, "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/DieCloud-Windows-Portable-win-arm64.zip"}]}
+      ],
+      "checks": [
+        {"platform": "macos", "current": "5.0.3", "status": "unavailable"},
+        {"platform": "windows-x64", "current": "5.0.2", "status": "available", "tag": "v5.1.0", "asset": "DieCloud-Windows-Portable-win-x64.zip"},
+        {"platform": "windows-arm64", "current": "5.0.2", "status": "available", "tag": "v5.1.0", "asset": "DieCloud-Windows-Portable-win-arm64.zip"}
+      ]
+    },
+    {
+      "name": "No stable releases",
+      "releases": [
+      ],
+      "checks": [
+        {"platform": "macos", "current": "5.0.3", "status": "unavailable"},
+        {"platform": "windows-x64", "current": "5.0.2", "status": "unavailable"}
+      ]
+    }
+  ]
+}

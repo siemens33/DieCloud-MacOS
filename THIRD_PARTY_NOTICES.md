@@ -1,11 +1,10 @@
 # Third-party notices
 
-DieCloude optionally downloads and bundles the official Xray-core executable during local build.
+DieCloud bundles Xray-core as a separate local process.
 
 - Project: XTLS/Xray-core
-- Version bundled in DieCloude 4.0.0: v26.3.27
-- Source: https://github.com/XTLS/Xray-core
-- License: Mozilla Public License 2.0 (see the LICENSE file included in the official Xray release archive)
-- DieCloude starts Xray as a separate local process and communicates through a localhost HTTP proxy.
+- Bundled version: v26.3.27
+- Source: [official v26.3.27 release](https://github.com/XTLS/Xray-core/releases/tag/v26.3.27)
+- License: Mozilla Public License 2.0. The corresponding LICENSE from the release archive is shipped alongside the binary.
 
-The VPN subscription and server credentials are supplied by the user. DieCloude does not provide VPN servers.
+DieCloud does not provide VPN servers or credentials. The application uses the WebView2 SDK from Microsoft on Windows; the Evergreen Runtime is installed separately when needed.

@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
-using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -17,86 +15,28 @@ namespace DieCloud.Services;
 public sealed class XrayService : IDisposable
 {
     public const int LocalHttpPort = 17890;
-    private const string XrayDownloadUrl = "https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-windows-64.zip";
-
     private Process? _process;
-    private string _xrayPath = "";
+    // Both supported package formats place the checked, architecture-specific helper here.
+    // Do not execute stale copies left in application data or a legacy resources directory.
+    private readonly string _xrayPath = Path.Combine(AppContext.BaseDirectory, "xray.exe");
     private readonly string _configPath;
-    private readonly string _binDir;
-    private static readonly HttpClient HttpClient = new() { Timeout = TimeSpan.FromSeconds(60) };
 
     public bool IsRunning => _process is { HasExited: false };
     public string CurrentServerName { get; private set; } = "";
-    public bool IsXrayInstalled
-    {
-        get
-        {
-            LocateOrSetXrayPath();
-            return File.Exists(_xrayPath);
-        }
-    }
+    public bool IsXrayInstalled => File.Exists(_xrayPath);
 
     public XrayService()
     {
         var dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DieCloud");
-        _binDir = Path.Combine(dataDir, "bin");
-        Directory.CreateDirectory(_binDir);
         _configPath = Path.Combine(dataDir, "xray-config.json");
-
-        LocateOrSetXrayPath();
     }
 
-    private void LocateOrSetXrayPath()
+    public Task<bool> EnsureXrayAvailableAsync(Action<string>? statusCallback = null)
     {
-        var appDir = AppDomain.CurrentDomain.BaseDirectory;
-        string[] candidates = [
-            Path.Combine(appDir, "xray.exe"),
-            Path.Combine(appDir, "resources", "xray-windows-64.exe"),
-            Path.Combine(appDir, "resources", "xray.exe"),
-            Path.Combine(_binDir, "xray.exe")
-        ];
-
-        foreach (var candidate in candidates)
-        {
-            if (File.Exists(candidate))
-            {
-                _xrayPath = candidate;
-                return;
-            }
-        }
-        _xrayPath = Path.Combine(_binDir, "xray.exe");
-    }
-
-    public async Task<bool> EnsureXrayAvailableAsync(Action<string>? statusCallback = null)
-    {
-        LocateOrSetXrayPath();
-        if (File.Exists(_xrayPath)) return true;
-
-        statusCallback?.Invoke("Загрузка Xray-core (11 МБ)...");
-        try
-        {
-            var zipBytes = await HttpClient.GetByteArrayAsync(XrayDownloadUrl);
-            using var ms = new MemoryStream(zipBytes);
-            using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
-
-            var entry = archive.GetEntry("xray.exe");
-            if (entry != null)
-            {
-                Directory.CreateDirectory(_binDir);
-                var targetPath = Path.Combine(_binDir, "xray.exe");
-                entry.ExtractToFile(targetPath, overwrite: true);
-                _xrayPath = targetPath;
-                statusCallback?.Invoke("Xray-core успешно установлен");
-                return true;
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to download Xray-core: {ex.Message}");
-            statusCallback?.Invoke($"Ошибка загрузки Xray: {ex.Message}");
-        }
-
-        return File.Exists(_xrayPath);
+        var available = IsXrayInstalled;
+        if (!available)
+            statusCallback?.Invoke("Компонент VPN не найден в пакете DieCloud. Переустановите приложение или заново распакуйте полный архив.");
+        return Task.FromResult(available);
     }
 
     /// <summary>
@@ -105,8 +45,7 @@ public sealed class XrayService : IDisposable
     /// </summary>
     public bool StartDirectMode()
     {
-        Stop();
-        if (!File.Exists(_xrayPath)) return false;
+        if (!TryStop() || !File.Exists(_xrayPath)) return false;
 
         try
         {
@@ -129,6 +68,7 @@ public sealed class XrayService : IDisposable
                 }
             };
 
+            Directory.CreateDirectory(Path.GetDirectoryName(_configPath)!);
             File.WriteAllText(_configPath, directConfig.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             return LaunchProcess();
         }
@@ -141,15 +81,14 @@ public sealed class XrayService : IDisposable
 
     public bool Start(VPNServer server)
     {
-        Stop();
-        LocateOrSetXrayPath();
-        if (!File.Exists(_xrayPath)) return false;
+        if (!TryStop() || !File.Exists(_xrayPath)) return false;
 
         try
         {
             var configJson = GenerateConfig(server);
             if (string.IsNullOrEmpty(configJson)) return false;
 
+            Directory.CreateDirectory(Path.GetDirectoryName(_configPath)!);
             File.WriteAllText(_configPath, configJson);
             if (LaunchProcess())
             {
@@ -192,11 +131,14 @@ public sealed class XrayService : IDisposable
             if (_process == null || _process.HasExited) return false;
 
             // Healthcheck: wait for local port up to 2 seconds
-            return WaitForPort(LocalHttpPort, 2000);
+            if (WaitForPort(LocalHttpPort, 2000) && !_process.HasExited) return true;
+            TryStop();
+            return false;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"LaunchProcess error: {ex.Message}");
+            TryStop();
             return false;
         }
     }
@@ -222,24 +164,29 @@ public sealed class XrayService : IDisposable
         return false;
     }
 
-    public void Stop()
+    internal bool TryStop()
     {
         try
         {
             if (_process is { HasExited: false })
             {
                 _process.Kill(true);
-                _process.WaitForExit(800);
+                if (!_process.WaitForExit(800)) return false;
             }
         }
-        catch { }
-        finally
+        catch (Exception ex)
         {
-            _process?.Dispose();
-            _process = null;
-            CurrentServerName = "";
+            // Keep the original process record rather than assuming the tunnel stopped.
+            Debug.WriteLine($"Could not stop the app's connection ({ex.GetType().Name}).");
+            return false;
         }
+        _process?.Dispose();
+        _process = null;
+        CurrentServerName = "";
+        return true;
     }
+
+    public void Stop() => TryStop();
 
     public static async Task<int?> MeasurePingAsync(VPNServer server, int timeoutMs = 2000)
     {

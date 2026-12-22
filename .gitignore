@@ -11,3 +11,7 @@ ROADMAP.md
 
 # Сгенерируемый тестовый стенд (dev/player-mock.html + текущий движок)
 dev/player-test.html
+
+# Выходные каталоги .NET и тестовых проектов
+[Bb]in/
+[Oo]bj/

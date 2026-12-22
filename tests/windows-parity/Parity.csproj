@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(DieCloudRepo)/windows/src/Models/SettingsState.cs" Link="SettingsState.cs" />
+    <Compile Include="$(DieCloudRepo)/windows/src/Models/VPNServer.cs" Link="VPNServer.cs" />
+    <Compile Include="$(DieCloudRepo)/windows/src/Services/SubscriptionParser.cs" Link="SubscriptionParser.cs" />
+  </ItemGroup>
+</Project>

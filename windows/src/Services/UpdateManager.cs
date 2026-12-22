@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
-using System.Text.Json;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -9,116 +11,124 @@ namespace DieCloud.Services;
 
 public sealed class UpdateManager
 {
-    private static readonly string CurrentVersion = GetAppVersion();
-    private const string ReleasesApiUrl = "https://api.github.com/repos/siemens33/DieCloud-MacOS/releases?per_page=10";
-    private static readonly HttpClient HttpClient = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private static readonly UpdateVersion? InstalledVersion = GetAppVersion();
+    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(15) };
+    public static string CurrentVersion => InstalledVersion?.DisplayVersion ?? "неизвестно";
 
-    private static string GetAppVersion()
+    private bool _checking;
+    private bool _requestedDetails;
+
+    private static UpdateVersion? GetAppVersion()
     {
-        var v = typeof(UpdateManager).Assembly.GetName().Version;
-        return v != null ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "5.0.2";
+        var version = typeof(UpdateManager).Assembly.GetName().Version;
+        return version == null ? null : new UpdateVersion(version.Major, version.Minor, Math.Max(0, version.Build));
     }
 
     static UpdateManager()
     {
-        HttpClient.DefaultRequestHeaders.Add("User-Agent", "DieCloud-Windows/" + CurrentVersion);
-        HttpClient.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
+        Client.DefaultRequestHeaders.UserAgent.ParseAdd("DieCloud-Windows/" + (InstalledVersion?.ToString() ?? "unknown"));
+        Client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        Client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
     }
 
-    public async Task CheckForUpdatesAsync(Window owner, bool silentWhenCurrent)
+    public async Task CheckForUpdatesAsync(Window owner, bool silentWhenCurrent, CancellationToken cancellationToken = default)
     {
+        bool CanPresent() => !cancellationToken.IsCancellationRequested && owner.IsLoaded;
+
+        if (!CanPresent()) return;
+        if (_checking)
+        {
+            _requestedDetails |= !silentWhenCurrent;
+            return;
+        }
+        if (InstalledVersion is not UpdateVersion current)
+        {
+            if (!silentWhenCurrent) ShowMessage(owner, "Не удалось проверить обновления", "Не удалось определить версию приложения.");
+            return;
+        }
+
+        // Use the OS architecture even when an x64 copy is running under ARM64 emulation.
+        var architecture = RuntimeInformation.OSArchitecture switch
+        {
+            Architecture.X64 => UpdateArchitecture.X64,
+            Architecture.Arm64 => UpdateArchitecture.Arm64,
+            _ => UpdateArchitecture.Unsupported
+        };
+        if (architecture == UpdateArchitecture.Unsupported)
+        {
+            if (!silentWhenCurrent) ShowMessage(owner, "Обновлений нет", "Для этой архитектуры нет выпусков DieCloud.");
+            return;
+        }
+
+        _checking = true;
+        _requestedDetails = !silentWhenCurrent;
         try
         {
-            var json = await HttpClient.GetStringAsync(ReleasesApiUrl);
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-
-            if (root.ValueKind != JsonValueKind.Array)
+            using var response = await Client.GetAsync(UpdateReleasePolicy.ApiUrl, cancellationToken);
+            if (!CanPresent()) return;
+            if (!response.IsSuccessStatusCode)
             {
-                if (!silentWhenCurrent) ShowMessage(owner, "Обновлений нет", "GitHub вернул пустой список релизов.");
+                if (_requestedDetails)
+                {
+                    string message = response.StatusCode switch
+                    {
+                        HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests =>
+                            "GitHub ограничил количество запросов. Попробуй позже.",
+                        HttpStatusCode.NotFound => "Релизы в репозитории не найдены.",
+                        _ => $"GitHub ответил ошибкой HTTP {(int)response.StatusCode}."
+                    };
+                    ShowMessage(owner, "Не удалось проверить обновления", message);
+                }
                 return;
             }
 
-            foreach (var release in root.EnumerateArray())
+            var json = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            if (!CanPresent()) return;
+            var selection = UpdateReleasePolicy.Select(json, current, architecture);
+            if (selection.Package is { } package)
             {
-                bool isDraft = release.TryGetProperty("draft", out var d) && d.GetBoolean();
-                bool isPrerelease = release.TryGetProperty("prerelease", out var pr) && pr.GetBoolean();
-                if (isDraft || isPrerelease) continue;
-
-                var tagName = release.TryGetProperty("tag_name", out var tag) ? tag.GetString() ?? "" : "";
-                var cleanTag = tagName.TrimStart('v', 'V').Trim();
-                if (string.IsNullOrEmpty(cleanTag)) continue;
-
-                if (IsNewer(cleanTag, CurrentVersion))
+                var notes = package.Notes.Trim();
+                var message = $"Доступна DieCloud {package.Version.DisplayVersion}. Установлена версия {current.DisplayVersion}.\n\n" +
+                              $"Пакет для Windows: {package.AssetName}.\n\n" +
+                              (notes.Length == 0 ? "" : Truncate(notes, 600) + "\n\n") +
+                              "Скачать в браузере?";
+                if (MessageBox.Show(owner, message, "Обновление DieCloud", MessageBoxButton.YesNo,
+                    MessageBoxImage.Information, MessageBoxResult.No) == MessageBoxResult.Yes && CanPresent())
                 {
-                    var body = release.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
-                    var htmlUrl = release.TryGetProperty("html_url", out var u) ? u.GetString() ?? "https://github.com/siemens33/DieCloud-MacOS/releases" : "";
-
-                    var msg = $"Доступна новая версия DieCloud v{cleanTag}!\n\n" +
-                              $"Текущая версия: v{CurrentVersion}\n\n" +
-                              (string.IsNullOrWhiteSpace(body) ? "" : "Что нового:\n" + Truncate(body, 600) + "\n\n") +
-                              "Открыть страницу загрузки обновления?";
-
-                    var result = MessageBox.Show(owner, msg, "Обновление DieCloud", MessageBoxButton.YesNo, MessageBoxImage.Information);
-                    if (result == MessageBoxResult.Yes)
+                    try
                     {
-                        Process.Start(new ProcessStartInfo
-                        {
-                            FileName = htmlUrl,
-                            UseShellExecute = true
-                        });
+                        Process.Start(new ProcessStartInfo { FileName = package.Url.AbsoluteUri, UseShellExecute = true });
                     }
-                    return;
-                }
-                else
-                {
-                    // Found latest stable release and it's not newer
-                    break;
+                    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+                    {
+                        ShowMessage(owner, "Не удалось открыть браузер", "Открой страницу релизов DieCloud и скачай указанный пакет.");
+                    }
                 }
             }
-
-            if (!silentWhenCurrent)
+            else if (_requestedDetails)
             {
-                MessageBox.Show(owner, $"У вас установлена самая актуальная версия DieCloud (v{CurrentVersion}).",
-                                "DieCloud", MessageBoxButton.OK, MessageBoxImage.Information);
+                var text = selection.Status == UpdateStatus.Current
+                    ? $"Установлена актуальная версия {current.DisplayVersion}."
+                    : "Нет нового стабильного пакета для этой архитектуры Windows.";
+                ShowMessage(owner, "Обновлений нет", text);
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (!silentWhenCurrent)
-            {
-                MessageBox.Show(owner, $"Не удалось проверить наличие обновлений: {ex.Message}",
-                                "Обновление DieCloud", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
+            if (CanPresent() && _requestedDetails)
+                ShowMessage(owner, "Не удалось проверить обновления", ex.Message);
         }
-    }
-
-    private static bool IsNewer(string remote, string current)
-    {
-        try
+        finally
         {
-            var rParts = remote.Split('.');
-            var cParts = current.Split('.');
-            int maxLen = Math.Max(rParts.Length, cParts.Length);
-
-            for (int i = 0; i < maxLen; i++)
-            {
-                int rVal = i < rParts.Length && int.TryParse(rParts[i], out var r) ? r : 0;
-                int cVal = i < cParts.Length && int.TryParse(cParts[i], out var c) ? c : 0;
-
-                if (rVal > cVal) return true;
-                if (rVal < cVal) return false;
-            }
+            _checking = false;
+            _requestedDetails = false;
         }
-        catch { }
-        return false;
     }
 
-    private static void ShowMessage(Window owner, string title, string message)
-    {
+    private static void ShowMessage(Window owner, string title, string message) =>
         MessageBox.Show(owner, message, title, MessageBoxButton.OK, MessageBoxImage.Information);
-    }
 
-    private static string Truncate(string text, int maxLen) =>
-        text.Length <= maxLen ? text : text[..maxLen] + "…";
+    private static string Truncate(string text, int limit) =>
+        text.Length <= limit ? text : text[..limit] + "…";
 }

@@ -1,58 +1,102 @@
-name: Build release (macOS & Windows)
+name: DieCloud tagged release preparation
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact, already-existing tag selected as the workflow ref (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      create_draft:
+        description: Optional test draft (ad-hoc DMG); requires repository opt-in and release-draft approval
+        required: true
+        default: false
+        type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
-    runs-on: macos-15
+  tag:
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-
-      - name: Verify tag matches app version
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify tag and version match
+        env:
+          EXPECTED_TAG: ${{ inputs.tag }}
         run: |
-          APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$APP_VERSION" != "$TAG_VERSION" ]]; then
-            echo "Info.plist version ($APP_VERSION) does not match tag ($TAG_VERSION)"
+          if [[ "$GITHUB_REF_TYPE" != tag || "$GITHUB_REF_NAME" != "$EXPECTED_TAG" ]]; then
+            echo 'Select the existing tag as the workflow ref; a branch cannot prepare a release.'
             exit 1
           fi
+          python3 scripts/check_version.py --tag "$GITHUB_REF_NAME"
 
-      - name: Build DMG
+  build:
+    needs: tag
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: diecloud-*
+          path: work-artifacts
+      - name: Assemble exact asset set and verify checksums
         run: |
-          chmod +x build.sh package-dmg.sh scripts/*.command
-          ./package-dmg.sh
+          python3 scripts/release_assets.py assemble work-artifacts release-assets
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diecloud-tagged-packages
+          path: release-assets/*
+          if-no-files-found: error
 
-      - name: Prepare stable download filename
-        shell: bash
-        run: |
-          DMG=$(find build -maxdepth 1 -name 'DieCloude-*.dmg' -print -quit)
-          test -n "$DMG"
-          cp "$DMG" build/DieCloude.dmg
-
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+  draft:
+    needs: package
+    if: inputs.create_draft && vars.DIECLOUD_DRAFT_ENABLED == 'true' && github.repository == 'siemens33/DieCloud-MacOS' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    environment: release-draft
+    permissions:
+      contents: write
+    concurrency:
+      group: diecloud-draft-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: diecloud-tagged-packages
+          path: release-assets
+      - name: Create an unpublished test prerelease draft (not for distribution)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            build/DieCloude.dmg \
-            --title "DieCloud ${GITHUB_REF_NAME#v} (Global Release)" \
-            --notes-file RELEASE_NOTES.md \
-            --latest \
-            --verify-tag
-
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: DieCloud-Release-Assets
-          path: build/DieCloude.dmg
+          python3 scripts/check_version.py --tag "$GITHUB_REF_NAME"
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo 'A release or draft already exists. Nothing will be overwritten.'
+            exit 1
+          fi
+          display_version="$(python3 scripts/check_version.py --tag "$GITHUB_REF_NAME" --display)"
+          {
+            printf '%s\n\n' '> Тестовый черновик. DMG подписан ad-hoc, не нотариализован. Не публикуйте этот черновик с тестовыми файлами. Инструкция по подготовке публичного пакета: docs/macos-distribution.md.'
+            cat RELEASE_NOTES.md
+          } > "$RUNNER_TEMP/diecloud-test-notes.md"
+          gh release create "$GITHUB_REF_NAME" \
+            release-assets/DieCloud-macos-universal.dmg \
+            release-assets/DieCloud-Windows-Setup-win-x64.exe \
+            release-assets/DieCloud-Windows-Setup-win-arm64.exe \
+            release-assets/DieCloud-Windows-Portable-win-x64.zip \
+            release-assets/DieCloud-Windows-Portable-win-arm64.zip \
+            release-assets/SHA256SUMS.txt \
+            --draft --prerelease --verify-tag --title "DieCloud $display_version — тестовый черновик" \
+            --notes-file "$RUNNER_TEMP/diecloud-test-notes.md"

@@ -1,115 +1,105 @@
 import AppKit
 
-/// Проверка обновлений через GitHub Releases.
-///
-/// Берём список последних релизов, а не /releases/latest: latest-эндпоинт
-/// игнорирует релизы, случайно оставленные как prerelease, и возвращает 404,
-/// если стабильных релизов нет вообще. Список позволяет выбрать самый новый
-/// полноценный релиз с DMG и объяснить пользователю, что именно случилось.
+/// Checks GitHub releases and offers a compatible package without installing it.
 final class UpdateManager {
-    private struct Release: Decodable {
-        struct Asset: Decodable {
-            let name: String
-            let browserDownloadURL: URL
-            enum CodingKeys: String, CodingKey { case name; case browserDownloadURL = "browser_download_url" }
-        }
-        let tagName: String
-        let htmlURL: URL
-        let body: String?
-        let draft: Bool?
-        let prerelease: Bool?
-        let assets: [Asset]
-        enum CodingKeys: String, CodingKey {
-            case tagName = "tag_name"
-            case htmlURL = "html_url"
-            case body, draft, prerelease, assets
-        }
-
-        var isPublished: Bool { draft != true && prerelease != true }
-        var dmgAsset: Asset? {
-            assets.first(where: { $0.name.lowercased().hasSuffix(".dmg") })
-                ?? assets.first(where: { $0.name.lowercased().hasSuffix(".zip") })
-        }
-    }
-
     private static let skippedVersionKey = "DieCloudeSkippedVersion"
+    private var checking = false
+    private var requestedDetails = false
 
     func checkForUpdates(presenting window: NSWindow?, silentWhenCurrent: Bool) {
-        guard let owner = Bundle.main.object(forInfoDictionaryKey: "DieCloudeGitHubOwner") as? String,
-              let repository = Bundle.main.object(forInfoDictionaryKey: "DieCloudeGitHubRepository") as? String,
-              !owner.isEmpty, !repository.isEmpty,
-              owner != "CHANGE_ME", repository != "CHANGE_ME" else {
-            if !silentWhenCurrent { showMessage("Обновления не настроены", "Укажи DieCloudeGitHubOwner и DieCloudeGitHubRepository в Info.plist перед сборкой.", window) }
+        if checking {
+            requestedDetails = requestedDetails || !silentWhenCurrent
             return
         }
-        guard let url = URL(string: "https://api.github.com/repos/\(owner)/\(repository)/releases?per_page=10") else { return }
+        guard let owner = Bundle.main.object(forInfoDictionaryKey: "DieCloudeGitHubOwner") as? String,
+              let name = Bundle.main.object(forInfoDictionaryKey: "DieCloudeGitHubRepository") as? String,
+              let repository = UpdateRepository(owner: owner, name: name), let url = repository.releasesURL else {
+            if !silentWhenCurrent {
+                showMessage("Обновления не настроены", "В сборке не указан репозиторий GitHub.", window)
+            }
+            return
+        }
+        guard let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              let current = UpdateVersion(bundleVersion) else {
+            if !silentWhenCurrent {
+                showMessage("Не удалось проверить обновления", "Не удалось определить версию приложения.", window)
+            }
+            return
+        }
+
+        checking = true
+        requestedDetails = !silentWhenCurrent
+        let hadWindow = window != nil
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        request.setValue("DieCloude/\(AppConfig.version)", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
-            DispatchQueue.main.async {
+        request.setValue("DieCloud/\(current)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: request) { [weak self, weak window] data, response, error in
+            let lookup = Self.lookup(data, response: response, error: error, repository: repository, current: current)
+            DispatchQueue.main.async { [weak self, weak window] in
                 guard let self else { return }
-                if let error {
-                    if !silentWhenCurrent { self.showMessage("Не удалось проверить обновления", error.localizedDescription, window) }
-                    return
-                }
-                guard let http = response as? HTTPURLResponse else {
-                    if !silentWhenCurrent { self.showMessage("Не удалось проверить обновления", "GitHub вернул пустой ответ.", window) }
-                    return
-                }
-                guard http.statusCode == 200 else {
-                    if !silentWhenCurrent {
-                        let text: String
-                        switch http.statusCode {
-                        case 403, 429: text = "GitHub ограничил количество запросов (лимит API). Попробуй через пару минут."
-                        case 404: text = "Релизы в репозитории не найдены — проверь, что релиз опубликован и не помечен как черновик."
-                        default: text = "GitHub ответил ошибкой HTTP \(http.statusCode)."
-                        }
-                        self.showMessage("Не удалось проверить обновления", text, window)
-                    }
-                    return
-                }
-                guard let data, let releases = try? JSONDecoder().decode([Release].self, from: data) else {
-                    if !silentWhenCurrent { self.showMessage("Не удалось проверить обновления", "GitHub вернул неподдерживаемый ответ.", window) }
-                    return
-                }
-                // Самый новый полноценный релиз, в котором есть файл для установки.
-                guard let release = releases.first(where: { $0.isPublished && $0.dmgAsset != nil }) else {
-                    if !silentWhenCurrent { self.showMessage("Обновлений нет", "В репозитории пока нет опубликованных релизов с DMG.", window) }
-                    return
-                }
-                let remote = release.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-                guard self.isNewer(remote, than: AppConfig.version) else {
-                    if !silentWhenCurrent { self.showMessage("Обновлений нет", "Установлена актуальная версия \(AppConfig.version).", window) }
-                    return
-                }
-                if UserDefaults.standard.string(forKey: Self.skippedVersionKey) == remote {
-                    // Эту версию пользователь решил пропустить — не напоминаем,
-                    // но больший номер версии покажем как обычно.
-                    return
-                }
-                self.offer(release, remoteVersion: remote, window: window)
+                let manual = self.requestedDetails
+                self.checking = false
+                self.requestedDetails = false
+                guard !hadWindow || window?.isVisible == true else { return }
+                self.present(lookup, current: current, manual: manual, window: window)
             }
         }.resume()
     }
 
-    private func offer(_ release: Release, remoteVersion: String, window: NSWindow?) {
+    private enum Lookup {
+        case success(UpdateReleasePolicy.Selection)
+        case failure(String)
+    }
+
+    private static func lookup(_ data: Data?, response: URLResponse?, error: Error?,
+                               repository: UpdateRepository, current: UpdateVersion) -> Lookup {
+        if let error { return .failure(error.localizedDescription) }
+        guard let http = response as? HTTPURLResponse else { return .failure("GitHub не вернул ответ.") }
+        switch http.statusCode {
+        case 200: break
+        case 403, 429: return .failure("GitHub ограничил количество запросов. Попробуй позже.")
+        case 404: return .failure("Релизы в репозитории не найдены.")
+        default: return .failure("GitHub ответил ошибкой HTTP \(http.statusCode).")
+        }
+        guard let data, let result = try? UpdateReleasePolicy.select(from: data, for: repository, current: current) else {
+            return .failure("GitHub вернул неподдерживаемый список релизов.")
+        }
+        return .success(result)
+    }
+
+    private func present(_ lookup: Lookup, current: UpdateVersion, manual: Bool, window: NSWindow?) {
+        switch lookup {
+        case .success(.available(let update)):
+            let skipped = UserDefaults.standard.string(forKey: Self.skippedVersionKey).flatMap(UpdateVersion.init)
+            if manual || skipped != update.version { offer(update, window: window) }
+        case .success(.current):
+            if manual { showMessage("Обновлений нет", "Установлена актуальная версия \(current.displayVersion).", window) }
+        case .success(.unavailable):
+            if manual { showMessage("Обновлений нет", "Нет нового стабильного пакета для macOS.", window) }
+        case .failure(let message):
+            if manual { showMessage("Не удалось проверить обновления", message, window) }
+        }
+    }
+
+    private func offer(_ package: UpdateReleasePolicy.Package, window: NSWindow?) {
         let alert = NSAlert()
         alert.icon = NSApp.applicationIconImage
-        alert.messageText = "Доступна DieCloude \(remoteVersion)"
-        let notes = (release.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        alert.informativeText = notes.isEmpty ? "Можно скачать новую версию с GitHub." : String(notes.prefix(1200))
-        alert.addButton(withTitle: "Скачать и открыть")
+        alert.messageText = "Доступна DieCloud \(package.version.displayVersion)"
+        let notes = package.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let file = "Пакет для macOS: \(package.assetName)."
+        alert.informativeText = notes.isEmpty ? file : file + "\n\n" + String(notes.prefix(1200))
+        alert.addButton(withTitle: "Скачать в браузере")
         alert.addButton(withTitle: "Пропустить эту версию")
         alert.addButton(withTitle: "Позже")
-        let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            guard let self else { return }
+        let completion: (NSApplication.ModalResponse) -> Void = { [weak self, weak window] response in
             switch response {
             case .alertFirstButtonReturn:
-                self.downloadAsset(from: release, window: window)
+                if !NSWorkspace.shared.open(package.url) {
+                    self?.showMessage("Не удалось открыть браузер", "Открой страницу релизов DieCloud и скачай указанный пакет.", window)
+                }
             case .alertSecondButtonReturn:
-                UserDefaults.standard.set(remoteVersion, forKey: Self.skippedVersionKey)
+                UserDefaults.standard.set(package.version.description, forKey: Self.skippedVersionKey)
             default:
                 break
             }
@@ -117,46 +107,11 @@ final class UpdateManager {
         if let window { alert.beginSheetModal(for: window, completionHandler: completion) } else { completion(alert.runModal()) }
     }
 
-    private func downloadAsset(from release: Release, window: NSWindow?) {
-        guard let asset = release.dmgAsset else { NSWorkspace.shared.open(release.htmlURL); return }
-        URLSession.shared.downloadTask(with: asset.browserDownloadURL) { [weak self] tempURL, _, error in
-            DispatchQueue.main.async {
-                if let error { self?.showMessage("Ошибка загрузки", error.localizedDescription, window); return }
-                guard let tempURL else { return }
-                let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!
-                let destination = self?.uniqueURL(downloads.appendingPathComponent(asset.name)) ?? downloads.appendingPathComponent(asset.name)
-                do {
-                    try FileManager.default.moveItem(at: tempURL, to: destination)
-                    NSWorkspace.shared.open(destination)
-                } catch { self?.showMessage("Не удалось сохранить обновление", error.localizedDescription, window) }
-            }
-        }.resume()
-    }
-
-    private func uniqueURL(_ url: URL) -> URL {
-        guard FileManager.default.fileExists(atPath: url.path) else { return url }
-        let base = url.deletingPathExtension().lastPathComponent
-        let ext = url.pathExtension
-        for index in 2...99 {
-            let candidate = url.deletingLastPathComponent().appendingPathComponent("\(base)-\(index)").appendingPathExtension(ext)
-            if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
-        }
-        return url.deletingLastPathComponent().appendingPathComponent("\(base)-\(UUID().uuidString)").appendingPathExtension(ext)
-    }
-
-    private func isNewer(_ candidate: String, than current: String) -> Bool {
-        let a = candidate.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
-        let b = current.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
-        for index in 0..<max(a.count, b.count) {
-            let av = index < a.count ? a[index] : 0
-            let bv = index < b.count ? b[index] : 0
-            if av != bv { return av > bv }
-        }
-        return false
-    }
-
     private func showMessage(_ title: String, _ text: String, _ window: NSWindow?) {
-        let alert = NSAlert(); alert.messageText = title; alert.informativeText = text; alert.addButton(withTitle: "OK")
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.addButton(withTitle: "OK")
         if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 }

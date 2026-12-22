@@ -1,8 +1,28 @@
 import AppKit
 
-/// Единый источник флагов настроек, акцента и состояния громкости:
+/// Единый источник флагов настроек, оформления и состояния громкости:
 /// тумблеры панели, UserDefaults и JS-движок работают с одной моделью.
 final class SettingsState {
+    enum Appearance: String, CaseIterable {
+        case system, light, dark
+
+        var title: String {
+            switch self {
+            case .system: return "Как в системе"
+            case .light: return "Светлая"
+            case .dark: return "Тёмная"
+            }
+        }
+
+        var nativeValue: NSAppearance? {
+            switch self {
+            case .system: return nil
+            case .light: return NSAppearance(named: .aqua)
+            case .dark: return NSAppearance(named: .darkAqua)
+            }
+        }
+    }
+
     struct Flag {
         let key: String
         let jsKey: String
@@ -16,6 +36,10 @@ final class SettingsState {
     private(set) var flags: [Flag]
     /// Цветовой акцент: mono / amber / blue / system.
     private(set) var accent: String
+    // Не зависит от исторического булевого флага theme (фирменный акцент).
+    private(set) var appearance: Appearance
+    private static let appearanceKey = "DieCloudeAppearance"
+    private weak var appearancePopup: NSPopUpButton?
     /// Сохранённая громкость (0.0 ... 1.0) и состояние Mute.
     private(set) var volume: Double
     private(set) var isMuted: Bool
@@ -88,7 +112,7 @@ final class SettingsState {
     init() {
         let initial: [(key: String, jsKey: String, title: String, tooltip: String, defaultValue: Bool)] = [
             (DefaultsKey.modernDesign, "modernDesign", "Минималистичный интерфейс",
-             "Тёмный матовый плеер, стеклянная шапка и чистые карточки", true),
+             "Матовый плеер, единая навигация и чистые карточки", true),
             (DefaultsKey.theme, "theme", "Белый фирменный акцент",
              "Кнопки и акценты — белый вместо оранжевого", true),
             (DefaultsKey.roundedCards, "roundedCards", "Аккуратное скругление обложек",
@@ -109,6 +133,7 @@ final class SettingsState {
         let defaults = UserDefaults.standard
         let savedAccent = defaults.string(forKey: DefaultsKey.accent)
         accent = Self.accentValues.contains(savedAccent ?? "") ? savedAccent! : "mono"
+        appearance = defaults.string(forKey: Self.appearanceKey).flatMap(Appearance.init(rawValue:)) ?? .system
 
         if defaults.object(forKey: DefaultsKey.playerVolume) != nil {
             volume = max(0.0, min(1.0, defaults.double(forKey: DefaultsKey.playerVolume)))
@@ -131,6 +156,7 @@ final class SettingsState {
     var json: String {
         var dict: [String: Any] = Dictionary(uniqueKeysWithValues: flags.map { ($0.jsKey, $0.value) })
         dict["accent"] = accent
+        dict["appearance"] = appearance.rawValue
         dict["volume"] = volume
         dict["isMuted"] = isMuted
         dict["equalizerEnabled"] = equalizerEnabled
@@ -191,8 +217,25 @@ final class SettingsState {
             applyValue(defVal, to: flags[index].control)
         }
         setAccent("mono")
+        setAppearance(.system)
         accentSegmented?.selectedSegment = 0
         accentPopup?.selectItem(at: 0)
+    }
+
+    func makeAppearancePopup(action: Selector, target: AnyObject) -> NSPopUpButton {
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.addItems(withTitles: Appearance.allCases.map(\.title))
+        popup.selectItem(at: Appearance.allCases.firstIndex(of: appearance) ?? 0)
+        popup.target = target
+        popup.action = action
+        appearancePopup = popup
+        return popup
+    }
+
+    func setAppearance(_ value: Appearance) {
+        appearance = value
+        UserDefaults.standard.set(value.rawValue, forKey: Self.appearanceKey)
+        appearancePopup?.selectItem(at: Appearance.allCases.firstIndex(of: value) ?? 0)
     }
 
     private static let accentTitles = ["Монохром (белый)", "Янтарный", "Синий", "Как в системе"]

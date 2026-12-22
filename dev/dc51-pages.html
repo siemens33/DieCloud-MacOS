@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DieCloud · offline layout fixture</title>
+<style>
+ /* Synthetic SoundCloud-like DOM, not an external page, player or service. These
+    are intentionally ordinary upstream styles. The actual product theme is
+    injected by the test runner; no theme CSS is copied into this fixture. */
+ * {box-sizing:border-box} body {margin:0;font:15px/1.5 system-ui;color:#292d31;background:#fdfdfd}
+ a,button,input {font:inherit} button {cursor:pointer} a {color:inherit;text-decoration:none}
+ .header {position:fixed;inset:0 0 auto;z-index:20;background:#eee;height:50px;border-bottom:1px solid #bbb}
+ .header__inner {display:flex;align-items:center;height:100%;gap:20px;padding:0 20px}
+ .header__navMenu {display:flex;gap:18px;align-items:center;flex:1;min-width:0}.header__logo {font-weight:750}
+ .headerSearch__input {width:clamp(88px,23vw,240px);padding:5px 10px}
+ #app>.l-container {width:1030px;margin:auto;padding:50px 16px 0}
+ .l-top {height:24px;background:#000} .l-fluid-fixed {display:flow-root;position:relative}
+ .l-main {margin-right:185px} .l-sidebar-right {position:absolute;right:0;top:8px;width:158px}
+ .fullListenHero,.profileHeader {padding:clamp(14px,3vw,32px);min-height:155px}
+ .fullListenHero {background-image:linear-gradient(118deg,#354444 28%,#74685d,#bfaa89)}
+ .profileHeader {background-image:linear-gradient(122deg,#456674,#496653 54%,#9a8c6a)}
+ .fixture-menuAnchor {position:relative;display:inline-block;margin-inline-start:5px}
+ .dropdownMenu {position:absolute;z-index:2;inset-block-start:calc(100% + 7px);inset-inline-end:0;width:176px;
+   padding:5px;background:#fff;border:1px solid #aaa;border-radius:8px;box-shadow:0 4px 14px #0002}
+ .dropdownMenu button {display:block;width:100%;padding:7px 9px;text-align:start;border:0;border-radius:6px;background:transparent}
+ .dropdownMenu button:hover,.dropdownMenu button:focus-visible {background:#8f9ebb30}
+ .fullListenHero__waveform {display:block;margin-top:16px;width:min(490px,90%);height:32px}
+ .playControls__elements button svg {width:17px;height:17px;display:block;margin:auto;pointer-events:none}
+ .trackItem:nth-child(3n) .trackItem__artwork {background:linear-gradient(135deg,#8fabb2,#44565a)}
+ .trackItem:nth-child(3n+2) .trackItem__artwork {background:linear-gradient(135deg,#b2a278,#604c63)}
+ .soundTitle__title,.profileHeaderInfo__userName {display:inline;font-size:24px}
+ .soundTitle__username,.profileHeaderInfo__additional {display:table;margin:8px 0}
+ .profileHeaderInfo {display:flex;align-items:center;gap:18px}
+ .profileHeaderInfo__avatar,.playbackSoundBadge__avatar {width:44px;height:44px;background:linear-gradient(140deg,#e6cab0 20%,#4d685c 70%)}
+ .profileHeaderInfo__avatar {width:82px;height:82px;flex:none}
+ .userInfo__stats {margin-block:14px}.infoStats__value {font-weight:650}
+ .g-tabs {display:flex;gap:18px;padding:0;margin:12px 0}.g-tabs a {flex:none}
+ .trackItem {display:flex;align-items:center;gap:10px;border-bottom:1px solid #aaa4;padding:8px 10px}
+ .trackItem__artwork {width:36px;height:36px;background:linear-gradient(155deg,#a8775f,#43487f)}
+ .trackItem__username {display:block;font-size:12px}.trackItem__trackTitle {font-weight:650}
+ .sc-button {border:1px solid #aaa;border-radius:5px;padding:4px 7px}
+ .userActions {display:flex;gap:8px;flex-wrap:wrap}.collectionSection__top {display:flex;gap:12px}
+ footer.legal {padding:12px 0}
+ .playControls {position:fixed;bottom:0;width:100%;height:48px;z-index:21;background:#ddd}
+ .playControls__inner {position:absolute;inset:auto 0 0;height:48px;border-top:1px solid #aaa}
+ .playControls__wrapper {width:1030px;margin:auto}
+ .playControls__elements {display:flex;align-items:center;height:48px;gap:5px}
+ .playControls__control,.volume__button,.playbackSoundBadge__actions button {padding:0 3px;min-width:28px;height:28px;background:transparent;border:0;color:inherit}
+ .playbackSoundBadge {display:flex;gap:7px;align-items:center}.playbackSoundBadge__avatar {width:32px;height:32px}
+ .playbackSoundBadge__titleContextContainer {min-width:0}.playbackSoundBadge__titleLink,.playbackSoundBadge__artist {display:block;font-size:12px}
+ .playbackSoundBadge__actions {display:flex}.playbackTimeline {display:flex;align-items:center;gap:5px}
+ .playbackTimeline__timePassed,.playbackTimeline__duration {font-size:11px;flex:none}
+ .playbackTimeline input {width:0;min-width:8px;flex:1}.playControls__timeline {flex:1}
+ [hidden] {display:none!important}
+ @media(max-width:470px){.header__inner,.header__navMenu{gap:8px}.header__inner{padding:0 8px}}
+</style></head><body>
+<div id="app">
+<header class="header" role="banner"><div class="header__inner l-container">
+ <a class="header__logo" href="#track">DieCloud</a><nav class="header__navMenu"><a href="#artist">Профиль</a><a href="#collection">Медиатека</a></nav>
+ <input type="search" class="headerSearch__input" aria-label="Поиск" placeholder="Поиск">
+</div></header>
+<div class="l-container l-content"><main id="content">
+ <section id="track"><div class="l-top"></div><div class="listen__header"><div class="fullListenHero">
+  <h1 class="soundTitle__title">Сторона тишины</h1><div class="soundTitle__username"><a href="#artist">Вереск</a></div>
+  <button class="sc-button sc-button-primary" data-event="hero-play">Воспроизвести</button>
+  <div class="fixture-menuAnchor">
+   <button class="sc-button sc-button-primary" data-event="track-options" aria-expanded="false" aria-controls="track-options" aria-haspopup="menu">Ещё</button>
+   <div id="track-options" class="dropdownMenu" role="menu" aria-label="Действия для трека" hidden>
+    <button data-event="share-track" role="menuitem">Поделиться</button><button data-event="copy-track" role="menuitem">Скопировать ссылку</button>
+   </div>
+  </div>
+  <svg class="fullListenHero__waveform" aria-label="Пример формы волны" role="img" viewBox="0 0 500 36" preserveAspectRatio="none"></svg>
+ </div></div></section>
+ <section id="artist" hidden><div class="l-top"></div><div class="profileHeader"><div class="profileHeaderInfo">
+  <div class="profileHeaderInfo__avatar"></div><div class="profileHeaderInfo__content">
+  <h1 class="profileHeaderInfo__userName">Вереск</h1><p class="profileHeaderInfo__additional">Независимый исполнитель</p></div>
+ </div></div><div class="userInfo"><div class="userInfo__stats"><a href="#followers"><span class="infoStats__value">325</span> подписчиков</a></div>
+ <div class="userActions"><button class="sc-button" data-event="follow">Подписаться</button><button class="sc-button" data-event="share">Поделиться</button></div></div></section>
+ <section id="collection" hidden><h1>Медиатека</h1><div class="collectionSection__top"><strong class="collectionSection__subHeading">Любимые треки</strong>
+ <label class="collectionSection__filterText">Фильтр <input type="search" aria-label="Фильтр коллекции"></label></div></section>
+ <nav class="g-tabs l-nav"><a class="g-tabs__link active" aria-current="page" href="#track">Треки</a><a class="g-tabs__link" href="#artist">Исполнитель</a></nav>
+ <div class="l-fluid-fixed"><section class="l-main"><div class="trackItem playing"><span class="trackItem__artwork"></span><div>
+ <a class="trackItem__trackTitle" href="#track">Сторона тишины</a><a class="trackItem__username" href="#artist">Вереск</a></div></div>
+ <div class="trackItem"><span class="trackItem__artwork"></span><div><a class="trackItem__trackTitle" href="#track">Параллель</a><a class="trackItem__username" href="#artist">Станция</a></div></div>
+ <div class="trackItem"><span class="trackItem__artwork"></span><div><a class="trackItem__trackTitle" href="#track">Открытая частота</a><a class="trackItem__username" href="#artist">Вереск</a></div></div>
+ <div class="trackItem"><span class="trackItem__artwork"></span><div><a class="trackItem__trackTitle" href="#track">В тени орбит</a><a class="trackItem__username" href="#artist">Пульс</a></div></div>
+ <div class="trackItem"><span class="trackItem__artwork"></span><div><a class="trackItem__trackTitle" href="#track">Ночной маршрут</a><a class="trackItem__username" href="#artist">Станция</a></div></div>
+ <p class="commentsList">Комментарии</p></section><aside class="l-sidebar-right">Похожие треки</aside></div>
+ <aside id="help">Справка</aside><footer class="legal" role="contentinfo"><a href="#info">Информация</a></footer>
+</main></div>
+<div class="playControls"><section class="playControls__inner" role="contentinfo"><div class="playControls__wrapper l-container"><div class="playControls__elements">
+ <button class="playControls__control skipControl" data-event="prev" aria-label="Назад">⏮</button>
+ <button class="playControls__control playControls__play" data-event="play" aria-label="Воспроизвести">▶</button>
+ <button class="playControls__control skipControl" data-event="next" aria-label="Вперёд">⏭</button>
+ <button class="playControls__control shuffleControl" data-event="shuffle" aria-label="Перемешать" aria-pressed="false">⤨</button>
+ <button class="playControls__control repeatControl" data-event="repeat" aria-label="Повтор" aria-pressed="false">↻</button>
+ <div class="playControls__timeline"><div class="playbackTimeline"><span class="playbackTimeline__timePassed">0:18</span><input type="range" aria-label="Позиция"><span class="playbackTimeline__duration">3:20</span></div></div>
+ <div class="playControls__volume"><button class="volume__button" data-event="mute" aria-label="Громкость">◖</button></div>
+ <div class="playControls__soundBadge"><div class="playbackSoundBadge"><a class="playbackSoundBadge__avatar" aria-label="Обложка" href="#track"></a>
+ <div class="playbackSoundBadge__titleContextContainer"><a class="playbackSoundBadge__titleLink" href="#track">Сторона тишины, версия для студии</a><a class="playbackSoundBadge__artist" href="#artist">Вереск</a></div>
+ <div class="playbackSoundBadge__actions"><button aria-label="Нравится" data-event="like">♡</button><button aria-label="Очередь" data-event="queue">☰</button></div></div></div>
+</div></div></section></div></div>
+<script>
+ // Generic fixture glyphs; the actual product theme never inserts or replaces icons.
+ const shapes={
+   prev:'M5 4h2v16H5zm3 8L19 4v16z', play:'M6 3.5v17L20 12z', next:'M17 4h2v16h-2zM5 4l11 8-11 8z',
+   shuffle:'M3 6h3c4 0 6 12 11 12h4m-3-3 3 3-3 3M3 18h3c1.5 0 2.7-1.5 4-4m4-5c1-1.6 2-3 4-3h3m-3-3 3 3-3 3',
+   repeat:'M4 10a5 5 0 0 1 5-5h12m-3-3 3 3-3 3M20 14a5 5 0 0 1-5 5H3m3 3-3-3 3-3',
+   mute:'M3 9h4l5-4v14l-5-4H3zM15 8c3 2 3 6 0 8m3-11c5 4 5 10 0 14',
+   like:'M12 20S3 14 3 8a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1c0 6-9 12-9 12z',
+   queue:'M3 6h17M3 12h11M3 18h11m3-4 5 3-5 3z'
+ };
+ Object.entries(shapes).forEach(([action,d],i)=>{document.querySelector('[data-event="'+action+'"]').innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path fill="'+(i<3?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="'+d+'"/></svg>';});
+ const wave=document.querySelector('.fullListenHero__waveform');
+ for(let i=0;i<100;i++){const h=3+23*Math.abs(Math.sin(i*.7)*Math.cos(i*.19))+6*Math.abs(Math.sin(i*.29));
+   const r=document.createElementNS('http://www.w3.org/2000/svg','rect');
+   for(const [k,v] of Object.entries({x:i*5,y:34-h,width:3,height:h,rx:1,fill:i<31?'#f2e6c1':'#ddd8bc',opacity:i<31?1:.65}))r.setAttribute(k,v);
+   wave.append(r);}
+ window.fixtureEvents=[];
+ document.addEventListener('click',e=>{const b=e.target.closest('[data-event]');if(!b)return;fixtureEvents.push(b.dataset.event);if(b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'))});
+ const menuButton=document.querySelector('[aria-controls="track-options"]'),menu=document.getElementById('track-options');
+ menuButton.addEventListener('click',()=>{menu.hidden=!menu.hidden;menuButton.setAttribute('aria-expanded',String(!menu.hidden))});
+ menu.addEventListener('click',()=>{menu.hidden=true;menuButton.setAttribute('aria-expanded','false');menuButton.focus()});
+ function view(){const key=location.hash.slice(1);for(const id of ['track','artist','collection'])document.getElementById(id).hidden=id!==(key==='artist'||key==='collection'?key:'track');}
+ window.addEventListener('hashchange',view);view();
+</script></body></html>

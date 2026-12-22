@@ -1,0 +1,20 @@
+# Offline installed Windows smoke (not executed yet)
+
+Use the **exact** Inno Setup package for the Windows guest architecture, unpacked and installed into a fresh disposable Windows VM from a clean snapshot. Do not select post-install launch, do not move in a real profile, and do not sign in. Have the normal Microsoft **Evergreen WebView2 Runtime** already installed (it is not the package's WebView2Loader.dll). Test clean runtime provision separately if required; the smoke does not install it or misinterpret a missing Runtime as success.
+
+1. Prepare local copies of the installer, this directory and the repository's `dev/dc51-pages.html`. Use a Windows console (not RDP, service or Session 0), preferably with a 1280 × 900 or larger guest screen at 100% scaling for this first smoke. Snapshot or disposable test account only. The Windows PowerShell built into the OS is enough; Visual Studio, Python and the .NET SDK are not needed inside the guest.
+2. Disconnect the VM's external NIC before starting the app. Do not modify the VM's registry, browser TLS settings, firewall, credentials or application profile. The script refuses active adapters, default routes and pre-existing DieCloud profile paths.
+3. Run under the install account. Retain the report's installed executable SHA-256 and the installer checksum separately. Pass `-ExpectedExeSha256` when a known installed executable digest is available:
+
+   ```powershell
+   .\tests\windows-native\Run-InstalledSmoke.ps1 -DisposableOfflineGuest `
+     -InstalledExe "$env:LOCALAPPDATA\Programs\DieCloud\DieCloud.exe"
+   ```
+
+The smoke requires the matching per-user Inno Setup registration and refuses a portable EXE. The exact installed process (not a test build) does its normal first launch. The test verifies the **visible WPF** window, invokes the actual welcome action, observes the native offline retry, confirms a loopback-only debugger owned by that app's Microsoft Evergreen WebView2 process, then invokes the actual Retry. DevTools supplies one in-process response for the test fixture, and aborts all other intercepted requests. This is equivalent to an offline mocked response, not a working SoundCloud service; no certificate changes, live traffic, authentication, user data or product modifications. DOM assertions prove that the *embedded* design script painted the player (none is included in the fixture), an actual command hits the fixture's Next button exactly once, and the first-launch preference survives restarting the installed app. The diagnostic endpoint is process-local configuration for the disposable guest only, validated for loopback and ownership, and closes with the app.
+
+Run separately on actual **Windows 10 x64**, **Windows 11 x64**, and **Windows 11 ARM64** environments; label any extra Windows 10 ARM64 case by exact edition/build, only if supporting that configuration. Report the OS build and native executable architecture; Windows Server x64, emulated x64 on ARM64 and Linux compile/tests are not substitutes. Use a clean snapshot between cases. Windows monitor DPI (100/125/150/200%), multi-monitor transitions, a clean upgrade from 5.0.x, audio-device switching, sleep/recovery and physical media buttons require separate native checks; this smoke does not cover them. Production/live SoundCloud account and stream behaviors cannot pass on this fixture.
+
+The standard Microsoft-hosted GitHub Actions runner is normally connected and may be non-interactive. Do not disconnect its own NIC or count this smoke as passed there. A future private runner in an isolated guest with a local Windows session and separately retained results can run the exact same script. Scoped Chromium proxy/host flags alone cannot guarantee an offline scenario for the application: its updater and helper have separate network paths. Nothing here dispatches CI or publishes a package.
+
+[WebView2 debug option](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/webview2-idl) · [Microsoft WebView2 Runtime distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)

@@ -70,6 +70,19 @@ public static class SubscriptionParser
         return servers;
     }
 
+    internal static VPNServer? ParseLegacyVlessServer(string config)
+    {
+        // v5.0.0 accepted vless:// and raw Xray JSON. Import a single well-formed URI only,
+        // never run arbitrary legacy Xray routing/listener configuration as a side effect of load.
+        var line = config.Trim();
+        if (!line.StartsWith("vless://", StringComparison.OrdinalIgnoreCase)
+            || line.Contains('\r') || line.Contains('\n')
+            || !Uri.TryCreate(line, UriKind.Absolute, out var uri)
+            || string.IsNullOrWhiteSpace(uri.UserInfo) || uri.Port <= 0)
+            return null;
+        return ParseLine(line);
+    }
+
     private static VPNServer? ParseLine(string line)
     {
         if (line.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))

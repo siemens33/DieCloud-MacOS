@@ -1,0 +1,5 @@
+# WebView2 process failure handling
+
+Run `dotnet run --project tests/windows-recovery/ContractChecks.csproj`. This compiles the production recovery policy, not WebView2. It verifies deterministic behavior for process event order, unrelated browser PID, renderer retry, closing/cancellation before or after a completed browser exit, stale retry, timeout, and bound proxy availability.
+
+Native validation is separate. Use a disposable Windows user/VM and an isolated profile, not a production session. Exercise first launch against a page in the packaged app, renderer failure and browser failure, keyboard focus/error/Retry, repeated failures, retry with the chosen local proxy down, and exit before or immediately after the browser-exit notification. Confirm the old track title clears on failure and the new title can be displayed. Verify that successful retry uses the same profile and selected browser route, WebView2 callbacks still reach the window, and the previous browser instance is not reused. Keep playback/website sign-in tests separate.

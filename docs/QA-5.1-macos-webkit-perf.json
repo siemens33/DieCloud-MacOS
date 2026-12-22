@@ -1,0 +1,190 @@
+{
+  "platform": "arm64 macOS 27.3 (26C62)",
+  "test": "offline nonpersistent WKWebView, width 1000, alternating versions; first two pairs are warmup",
+  "sha256": {
+    "5.0.3": "2b9d3193cd44567a4dade76a7cd715dbe6c914909e55fcbfcde196f7ea8e5ea7",
+    "5.1": "37a94dceafecb697ad4811abc61b5ba45dd9a945fedf98f7c8bedd11bb63444b"
+  },
+  "rows": [
+    {
+      "checksum": 68244,
+      "docQSA": 704,
+      "newViewLoadMs": 179.624958,
+      "release": "5.0.3",
+      "round": 0,
+      "settings64Ms": 12,
+      "viewport": 1000
+    },
+    {
+      "checksum": 64328,
+      "docQSA": 0,
+      "newViewLoadMs": 83.051167,
+      "release": "5.1",
+      "round": 0,
+      "settings64Ms": 1,
+      "viewport": 1000
+    },
+    {
+      "checksum": 64328,
+      "docQSA": 0,
+      "newViewLoadMs": 64.154542,
+      "release": "5.1",
+      "round": 1,
+      "settings64Ms": 1,
+      "viewport": 1000
+    },
+    {
+      "checksum": 68244,
+      "docQSA": 704,
+      "newViewLoadMs": 66.697333,
+      "release": "5.0.3",
+      "round": 1,
+      "settings64Ms": 11,
+      "viewport": 1000
+    },
+    {
+      "checksum": 68244,
+      "docQSA": 704,
+      "newViewLoadMs": 65.212375,
+      "release": "5.0.3",
+      "round": 2,
+      "settings64Ms": 9,
+      "viewport": 1000
+    },
+    {
+      "checksum": 64328,
+      "docQSA": 0,
+      "newViewLoadMs": 63.283792,
+      "release": "5.1",
+      "round": 2,
+      "settings64Ms": 1,
+      "viewport": 1000
+    },
+    {
+      "checksum": 64328,
+      "docQSA": 0,
+      "newViewLoadMs": 63.038375,
+      "release": "5.1",
+      "round": 3,
+      "settings64Ms": 1,
+      "viewport": 1000
+    },
+    {
+      "checksum": 68244,
+      "docQSA": 704,
+      "newViewLoadMs": 68.411083,
+      "release": "5.0.3",
+      "round": 3,
+      "settings64Ms": 10,
+      "viewport": 1000
+    },
+    {
+      "checksum": 68244,
+      "docQSA": 704,
+      "newViewLoadMs": 66.145083,
+      "release": "5.0.3",
+      "round": 4,
+      "settings64Ms": 11,
+      "viewport": 1000
+    },
+    {
+      "checksum": 64328,
+      "docQSA": 0,
+      "newViewLoadMs": 67.359875,
+      "release": "5.1",
+      "round": 4,
+      "settings64Ms": 2,
+      "viewport": 1000
+    },
+    {
+      "checksum": 64328,
+      "docQSA": 0,
+      "newViewLoadMs": 68.402292,
+      "release": "5.1",
+      "round": 5,
+      "settings64Ms": 1,
+      "viewport": 1000
+    },
+    {
+      "checksum": 68244,
+      "docQSA": 704,
+      "newViewLoadMs": 64.938417,
+      "release": "5.0.3",
+      "round": 5,
+      "settings64Ms": 11,
+      "viewport": 1000
+    },
+    {
+      "checksum": 68244,
+      "docQSA": 704,
+      "newViewLoadMs": 65.917167,
+      "release": "5.0.3",
+      "round": 6,
+      "settings64Ms": 9,
+      "viewport": 1000
+    },
+    {
+      "checksum": 64328,
+      "docQSA": 0,
+      "newViewLoadMs": 62.383667,
+      "release": "5.1",
+      "round": 6,
+      "settings64Ms": 1,
+      "viewport": 1000
+    },
+    {
+      "checksum": 64328,
+      "docQSA": 0,
+      "newViewLoadMs": 62.958334,
+      "release": "5.1",
+      "round": 7,
+      "settings64Ms": 2,
+      "viewport": 1000
+    },
+    {
+      "checksum": 68244,
+      "docQSA": 704,
+      "newViewLoadMs": 65.338125,
+      "release": "5.0.3",
+      "round": 7,
+      "settings64Ms": 10,
+      "viewport": 1000
+    },
+    {
+      "checksum": 68244,
+      "docQSA": 704,
+      "newViewLoadMs": 65.216,
+      "release": "5.0.3",
+      "round": 8,
+      "settings64Ms": 11,
+      "viewport": 1000
+    },
+    {
+      "checksum": 64328,
+      "docQSA": 0,
+      "newViewLoadMs": 62.074334,
+      "release": "5.1",
+      "round": 8,
+      "settings64Ms": 1,
+      "viewport": 1000
+    },
+    {
+      "checksum": 64328,
+      "docQSA": 0,
+      "newViewLoadMs": 62.4675,
+      "release": "5.1",
+      "round": 9,
+      "settings64Ms": 2,
+      "viewport": 1000
+    },
+    {
+      "checksum": 68244,
+      "docQSA": 704,
+      "newViewLoadMs": 66.442208,
+      "release": "5.0.3",
+      "round": 9,
+      "settings64Ms": 10,
+      "viewport": 1000
+    }
+  ]
+}

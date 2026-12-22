@@ -158,15 +158,19 @@ final class DiscordRPC {
         }
         var activity: [String: Any] = ["details": String(playback.title.prefix(128)),
                                        "state": String((playback.artist.isEmpty ? "SoundCloud" : playback.artist).prefix(128))]
-        if let trackURL = validatedTrackURL(playback.trackURL) {
+        // Playback metadata comes from the logged-in WebView UI, not from an
+        // affirmative public-sharing record. Never infer visibility from a URL.
+        let links = DiscordPresenceLinks.minimize(track: playback.trackURL, artwork: playback.artwork,
+                                                  verifiedPublic: false)
+        if let trackURL = links.track {
             activity["buttons"] = [["label": "Open on SoundCloud", "url": trackURL]]
         }
-        if let url = URL(string: playback.artwork), url.scheme == "https", url.host != nil {
-            activity["assets"] = ["large_image": playback.artwork]
+        if let artwork = links.artwork {
+            activity["assets"] = ["large_image": artwork]
         }
         let position = playback.position.isFinite ? max(0, playback.position) : 0
         let duration = playback.duration.isFinite ? max(0, playback.duration) : 0
-        let key = "\(playback.title)\n\(playback.artist)\n\(playback.artwork)\n\(playback.trackURL)\n\(duration)"
+        let key = "\(playback.title)\n\(playback.artist)\n\(links.artwork ?? "")\n\(links.track ?? "")\n\(duration)"
         // Normal progress updates should not flood Discord; resend periodically to account for seeks.
         if key == lastActivity && Date().timeIntervalSince(lastSentAt) < 15 { return }
         if duration > position && duration < 604800 {
@@ -176,17 +180,6 @@ final class DiscordRPC {
         sendActivity(activity)
         lastActivity = key
         lastSentAt = Date()
-    }
-
-    private func validatedTrackURL(_ value: String) -> String? {
-        guard value.utf8.count <= 512,
-              let components = URLComponents(string: value),
-              components.scheme?.lowercased() == "https",
-              let host = components.host?.lowercased(),
-              host == "soundcloud.com" || host == "www.soundcloud.com",
-              components.user == nil, components.password == nil, components.port == nil,
-              components.path.split(separator: "/").count >= 2 else { return nil }
-        return components.url?.absoluteString
     }
 
     private func sendActivity(_ activity: [String: Any]?) {

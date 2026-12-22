@@ -11,7 +11,7 @@ fi
 cd "$REPO_ROOT"
 
 clear
-echo "DieCloude — создание установщика macOS"
+echo "DieCloud — создание установщика macOS"
 echo "========================================"
 echo ""
 
@@ -20,7 +20,7 @@ command -v xcrun >/dev/null || { echo "❌ Нужны Xcode Command Line Tools: 
 chmod +x ./build.sh ./package-dmg.sh
 
 STATUS=0
-if ./package-dmg.sh; then
+if ./package-dmg.sh --reveal; then
   STATUS=0
 else
   STATUS=$?

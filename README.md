@@ -1,13 +1,15 @@
+# DieCloud
+
+## DieCloud 5.1 для macOS
+
 <div align="center">
 
 <img src="https://raw.githubusercontent.com/siemens33/DieCloud-MacOS/v5.0.3/resources/DieCloudeIcon.png" alt="DieCloud" width="104">
 
-# DieCloud
-
 **Нативный плеер SoundCloud для Mac на Swift, AppKit и WebKit.**  
 Без Electron. С матовым плеером, гибкой панелью настроек и управлением с клавиатуры.
 
-[**↓ Скачать 5.1 для macOS**](https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0-macos-preview/DieCloud-macos-universal.dmg) · [Что нового в 5.1](https://github.com/siemens33/DieCloud-MacOS/releases/tag/v5.1.0-macos-preview) · [Стабильная 5.0.3](https://github.com/siemens33/DieCloud-MacOS/releases/tag/v5.0.3)
+[**↓ Скачать 5.1 для macOS**](https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/DieCloud-macos-universal.dmg) · [Что нового в 5.1](https://github.com/siemens33/DieCloud-MacOS/releases/tag/v5.1.0) · [Предыдущая 5.0.3](https://github.com/siemens33/DieCloud-MacOS/releases/tag/v5.0.3)
 
 </div>
 
@@ -25,13 +27,13 @@
 
 ## Скачать и попробовать
 
-1. Скачайте универсальный [DMG для macOS](https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0-macos-preview/DieCloud-macos-universal.dmg).
+1. Скачайте универсальный [DMG для macOS](https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/DieCloud-macos-universal.dmg).
 2. Откройте образ и перетащите **DieCloud.app** в папку **«Программы»**.
 
 Минимальная версия в метаданных: **macOS 14**. Сборка содержит код для Apple Silicon и Intel; запуск и интерфейс проверялись на Apple Silicon. Воспроизведение, паузу, перемотку и эквалайзер проверяли на локальном аудио, не на авторизованной сессии SoundCloud.
 
 > [!NOTE]
-> **5.1 опубликована как предварительная сборка.** У образа есть локальная подпись, но нет нотариализации Apple. macOS может не разрешить запуск скачанной копии. Этот выпуск не заменяет стабильную 5.0.3 в автообновлении.
+> **5.1 — стабильный выпуск в канале обновлений GitHub.** У DMG есть локальная подпись, но нет нотариализации Apple; macOS может заблокировать запуск скачанной копии. Версия 5.0.3 предложит скачать и открыть образ, но не заменит приложение сама.
 
 ## О проекте
 
