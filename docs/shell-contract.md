@@ -1,4 +1,4 @@
-# DieCloud 5.2.2 • контракт интерфейса
+# DieCloud 5.2.3 • контракт интерфейса
 
 Два локальных представления используют один самодостаточный файл `resources/shell.html` с внедрёнными стилями, шрифтом и скриптом. На macOS он лежит в Resources. На Windows — EmbeddedResource с LogicalName DieCloud.resources.shell.html. Сборка файла через `python3 scripts/build_shell.py`. Отдельное локальное видео `resources/first-launch.mp4` поставляется внутри приложения; Windows также встраивает его в сборку. Нативный хост передаёт ограниченное по размеру содержимое только при первом показе или явном повторе на запрос локальной панели; JavaScript создаёт временный Blob URL. Сеть и произвольные пути недоступны. Верхняя панель загружается при запуске. Второе представление — при первом открытии. Не подключать эти обработчики к странице SoundCloud. Только локальный документ, запрещены переходы, дочерние окна и сеть, входящие команды проверяются на стороне хоста.
 
@@ -9,7 +9,7 @@ JS вызывает `window.webkit.messageHandlers.diecloud.postMessage(message)
 ```json
 {
   "view":"toolbar",
-  "version":"5.2.2",
+  "version":"5.2.3",
   "title":"",
   "canBack":false, "canForward":false, "loading":false,
   "panelOpen":false, "engineError":false,

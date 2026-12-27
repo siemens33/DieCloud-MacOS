@@ -39,7 +39,7 @@ internal sealed class ShellDocument : IDisposable
     {
         var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DieCloud", "Shell");
-        return CoreWebView2Environment.CreateAsync(null, path);
+        return WebViewStartup.CreateAsync(path);
     }
 
     internal async Task StartAsync(CoreWebView2Environment environment, CancellationToken token)

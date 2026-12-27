@@ -1,13 +1,13 @@
 # DieCloud для Windows
 
-Версия 5.2.2 использует WPF (.NET 10) и Edge WebView2. Как и на macOS, навигация и настройки открываются в локальной оболочке `resources/shell.html`, отдельно от сайта SoundCloud. Оформлением плеера управляет общий движок `resources/theme-engine.js`. Пресеты и работа эквалайзера зависят от доступности аудио для обработки в Web Audio.
+Версия 5.2.3 использует WPF (.NET 10) и Edge WebView2. Как и на macOS, навигация и настройки открываются в локальной оболочке `resources/shell.html`, отдельно от сайта SoundCloud. Оформлением плеера управляет общий движок `resources/theme-engine.js`. Пресеты и работа эквалайзера зависят от доступности аудио для обработки в Web Audio.
 
 Для ветки 5.2 минимальная сборка Windows в метаданных и установщике: 10.0.14393. Рекомендуется поддерживаемая Microsoft конфигурация Windows с WebView2 Evergreen; фактический запуск на разных редакциях и архитектурах ещё не проверен.
 
 ### Установка
 
 1. В **Параметры → Система → О системе → Тип системы** проверьте архитектуру Windows.
-2. Выберите `DieCloud-5.2.2-Setup-x64.exe` или `DieCloud-5.2.2-Setup-arm64.exe`. Вместо установки можно полностью распаковать соответствующий `DieCloud-5.2.2-windows-x64.zip` / `DieCloud-5.2.2-windows-arm64.zip` и запустить `DieCloud.exe` из папки распаковки.
+2. Выберите `DieCloud-5.2.3-Setup-x64.exe` или `DieCloud-5.2.3-Setup-arm64.exe`. Вместо установки можно полностью распаковать соответствующий `DieCloud-5.2.3-windows-x64.zip` / `DieCloud-5.2.3-windows-arm64.zip` и запустить `DieCloud.exe` из папки распаковки.
 3. Если WebView2 не установлен, загрузите [WebView2 Evergreen Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) для вашей архитектуры у Microsoft. Нативный загрузчик WebView2 находится в пакете DieCloud, браузерная среда отдельно.
 
 Данные приложения хранятся в профиле Windows, а не в каталоге установщика: `%APPDATA%\DieCloud` и `%LOCALAPPDATA%\DieCloud`. Портативный архив использует те же каталоги. Не удаляйте их при переходе с 5.0.x.
@@ -30,7 +30,7 @@
 Если ZIP этой версии уже собран и проверен, .NET SDK не нужен: достаточно PowerShell 7, Python и официального Inno Setup. Команда использует точный архив с ожидаемой SHA-256, повторно проверяет архитектуру и файлы, затем упаковывает их без сборки .NET и загрузки зависимостей.
 
 ```powershell
-.\build.ps1 -Runtime win-x64 -PortableArchive 'C:\builds\DieCloud-5.2.2-windows-x64.zip' -PortableSha256 '64_HEX_DIGITS_FROM_VERIFIED_SHA256SUMS'
+.\build.ps1 -Runtime win-x64 -PortableArchive 'C:\builds\DieCloud-5.2.3-windows-x64.zip' -PortableSha256 '64_HEX_DIGITS_FROM_VERIFIED_SHA256SUMS'
 ```
 
 Для ARM64 укажите `-Runtime win-arm64`, архив ARM64 и его контрольную сумму. Скрипт находит Inno Setup 7 и Inno Setup 6.3+ в `PATH` или в обычной папке установки; для портативной копии можно передать `-CompilerPath 'C:\Tools\Inno Setup 7\ISCC.exe'`. Готовый EXE нужно отдельно проверить на чистой Windows.

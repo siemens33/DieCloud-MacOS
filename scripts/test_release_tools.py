@@ -56,6 +56,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(display_version("5.2.0"), "5.2")
         self.assertEqual(display_version("5.2.1"), "5.2.1")
         self.assertEqual(display_version("5.2.2"), "5.2.2")
+        self.assertEqual(display_version("5.2.3"), "5.2.3")
 
     def test_version_aligned(self):
         version = version_at(ROOT)

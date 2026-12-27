@@ -375,13 +375,14 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             if (lifetime.IsCancellationRequested) return;
-            // Do not install duplicate bridge handlers after a partial initialization.
-            _replacePartiallyInitializedWebView = !_webViewInitialized && _bridge.HasBoundCore;
+            // EnsureCoreWebView2Async can cache a failed initialization even without a bound Core.
+            // A retry gets a fresh controller on the original route and profile.
+            _replacePartiallyInitializedWebView = !_webViewInitialized;
             Debug.WriteLine($"WebView2 unavailable ({ex.GetType().Name}).");
             StopWebProgress();
             ShowWebUnavailable(_webViewInitialized
                 ? "Проверь подключение к интернету и попробуй снова."
-                : "Не удалось запустить Microsoft Edge WebView2. Проверь, что WebView2 Runtime установлен, и попробуй снова.");
+                : WebViewStartup.Explain(ex, "Плеер").Description);
         }
         finally { _startingWebView = false; }
     }

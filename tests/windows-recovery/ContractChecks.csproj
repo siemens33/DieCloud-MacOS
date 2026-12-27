@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../windows/src/Web/WebViewRecovery.cs" Link="WebViewRecovery.cs" />
+    <Compile Include="../../windows/src/Web/WebViewStartupPolicy.cs" Link="WebViewStartupPolicy.cs" />
   </ItemGroup>
 </Project>

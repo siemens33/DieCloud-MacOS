@@ -237,6 +237,434 @@
   ],
   "binding": [
     {
+      "name": "5.2.3: exact same release manifest",
+      "current": "5.2.2",
+      "tag": "v5.2.3",
+      "releases": [
+        {
+          "draft": false,
+          "prerelease": false,
+          "tag_name": "v5.2.3",
+          "assets": [
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/SHA256SUMS.txt"
+            }
+          ],
+          "body": "Notas"
+        }
+      ],
+      "available": true,
+      "manifest": true
+    },
+    {
+      "name": "5.2.3: missing manifest",
+      "current": "5.2.2",
+      "tag": "v5.2.3",
+      "releases": [
+        {
+          "draft": false,
+          "prerelease": false,
+          "tag_name": "v5.2.3",
+          "assets": [
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            }
+          ],
+          "body": "Notas"
+        }
+      ],
+      "available": true,
+      "manifest": false
+    },
+    {
+      "name": "5.2.3: other repo manifest",
+      "current": "5.2.2",
+      "tag": "v5.2.3",
+      "releases": [
+        {
+          "draft": false,
+          "prerelease": false,
+          "tag_name": "v5.2.3",
+          "assets": [
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/someone/DieCloud-MacOS/releases/download/v5.2.3/SHA256SUMS.txt"
+            }
+          ],
+          "body": "Notas"
+        }
+      ],
+      "available": true,
+      "manifest": false
+    },
+    {
+      "name": "5.2.3: previous tag manifest",
+      "current": "5.2.2",
+      "tag": "v5.2.3",
+      "releases": [
+        {
+          "draft": false,
+          "prerelease": false,
+          "tag_name": "v5.2.3",
+          "assets": [
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.2/SHA256SUMS.txt"
+            }
+          ],
+          "body": "Notas"
+        }
+      ],
+      "available": true,
+      "manifest": false
+    },
+    {
+      "name": "5.2.3: wrong name same URL",
+      "current": "5.2.2",
+      "tag": "v5.2.3",
+      "releases": [
+        {
+          "draft": false,
+          "prerelease": false,
+          "tag_name": "v5.2.3",
+          "assets": [
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            },
+            {
+              "name": "other.txt",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/SHA256SUMS.txt"
+            }
+          ],
+          "body": "Notas"
+        }
+      ],
+      "available": true,
+      "manifest": false
+    },
+    {
+      "name": "5.2.3: not uploaded",
+      "current": "5.2.2",
+      "tag": "v5.2.3",
+      "releases": [
+        {
+          "draft": false,
+          "prerelease": false,
+          "tag_name": "v5.2.3",
+          "assets": [
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "state": "new",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/SHA256SUMS.txt"
+            }
+          ],
+          "body": "Notas"
+        }
+      ],
+      "available": true,
+      "manifest": false
+    },
+    {
+      "name": "5.2.3: manifest size zero",
+      "current": "5.2.2",
+      "tag": "v5.2.3",
+      "releases": [
+        {
+          "draft": false,
+          "prerelease": false,
+          "tag_name": "v5.2.3",
+          "assets": [
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "state": "uploaded",
+              "size": 0,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/SHA256SUMS.txt"
+            }
+          ],
+          "body": "Notas"
+        }
+      ],
+      "available": true,
+      "manifest": false
+    },
+    {
+      "name": "5.2.3: oversized manifest",
+      "current": "5.2.2",
+      "tag": "v5.2.3",
+      "releases": [
+        {
+          "draft": false,
+          "prerelease": false,
+          "tag_name": "v5.2.3",
+          "assets": [
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "state": "uploaded",
+              "size": 65537,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/SHA256SUMS.txt"
+            }
+          ],
+          "body": "Notas"
+        }
+      ],
+      "available": true,
+      "manifest": false
+    },
+    {
+      "name": "5.2.3: ambiguous duplicate manifest",
+      "current": "5.2.2",
+      "tag": "v5.2.3",
+      "releases": [
+        {
+          "draft": false,
+          "prerelease": false,
+          "tag_name": "v5.2.3",
+          "assets": [
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/SHA256SUMS.txt"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/SHA256SUMS.txt"
+            }
+          ],
+          "body": "Notas"
+        }
+      ],
+      "available": true,
+      "manifest": false
+    },
+    {
+      "name": "5.2.3: ambiguous duplicate chosen package",
+      "current": "5.2.2",
+      "tag": "v5.2.3",
+      "releases": [
+        {
+          "draft": false,
+          "prerelease": false,
+          "tag_name": "v5.2.3",
+          "assets": [
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/SHA256SUMS.txt"
+            },
+            {
+              "name": "DieCloud-5.2.3-macos-universal.dmg",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-macos-universal.dmg"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-x64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-x64.exe"
+            },
+            {
+              "name": "DieCloud-5.2.3-Setup-arm64.exe",
+              "state": "uploaded",
+              "size": 333,
+              "browser_download_url": "https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.3/DieCloud-5.2.3-Setup-arm64.exe"
+            }
+          ],
+          "body": "Notas"
+        }
+      ],
+      "available": false,
+      "manifest": false
+    },
+    {
       "name": "5.2.2: exact same release manifest",
       "current": "5.2.1",
       "tag": "v5.2.2",

@@ -73,9 +73,10 @@ public partial class MainWindow
         CompleteCinematic("unavailable"); // Retry the local shell without replaying a failed movie.
         DisposeShell();
         UpdateWebViewVisibility();
-        ShellFailureText.Text = exception is WebView2RuntimeNotFoundException
-            ? "Установите Microsoft Edge WebView2 Runtime и повторите попытку."
-            : "Проверьте установку Microsoft Edge WebView2 Runtime и повторите попытку. Если ошибка повторится, переустановите DieCloud.";
+        var failure = WebViewStartup.Explain(exception, "Оболочка");
+        ShellFailureText.Text = failure.Description;
+        RuntimeDownloadButton.Visibility = failure.Issue == WebViewIssue.RuntimeAbsent
+            ? Visibility.Visible : Visibility.Collapsed;
         ShellFailure.Visibility = Visibility.Visible;
         RetryShellButton.Focus();
         Debug.WriteLine($"Shell initialization failed ({exception?.GetType().Name ?? "renderer exit"}).");
@@ -83,7 +84,22 @@ public partial class MainWindow
 
     private async void RetryShell_Click(object sender, RoutedEventArgs e)
     {
-        if (!_isClosing) await StartShellAsync(_windowLifetime.Token);
+        if (_isClosing) return;
+        var token = _windowLifetime.Token;
+        await StartShellAsync(token);
+        if (!token.IsCancellationRequested && !_shellFailed && _replacePartiallyInitializedWebView)
+            await RetryAsync(bypass: false); // Preserve VPN and profile on recovery.
+    }
+
+    private void RuntimeDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isClosing || RuntimeDownloadButton.Visibility != Visibility.Visible) return;
+        try { Process.Start(new ProcessStartInfo(WebViewStartup.DownloadPage) { UseShellExecute = true }); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            ShellFailureText.Text = "Открой в браузере страницу Microsoft: " + WebViewStartup.DownloadPage
+                + "\nПосле установки Evergreen нажми «Попробовать снова».";
+        }
     }
 
     private void DisposeShell()

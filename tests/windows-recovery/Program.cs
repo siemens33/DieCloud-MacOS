@@ -1,4 +1,5 @@
 using DieCloud.Web;
+using System.Runtime.InteropServices;
 
 var shortWait = TimeSpan.FromMilliseconds(20);
 var limit = TimeSpan.FromSeconds(2);
@@ -64,3 +65,42 @@ Check(WebViewRecovery.CanOpenReplacement(false, false) && WebViewRecovery.CanOpe
 Check(!WebViewRecovery.CanOpenReplacement(true, false) && WebViewRecovery.CanOpenReplacement(true, true));
 Console.WriteLine("PASS route preservation: a replacement cannot open while its bound proxy is stopped");
 Console.WriteLine($"{count} Windows WebView recovery checks passed.");
+
+var registered = new WebViewEvidence(DiscoveryState.Found, "144.0.1.2", true, false);
+var absent = new WebViewEvidence(DiscoveryState.Missing, null, false, false);
+var notFound = new ApplicationException("fixture");
+WebViewIssue Issue(Exception? e, WebViewEvidence ev) =>
+    WebViewStartupPolicy.Explain(e, ev, "X64", "shell", err => ReferenceEquals(err, notFound)).Issue;
+Check(Issue(notFound, absent) == WebViewIssue.RuntimeAbsent);
+Check(Issue(notFound, absent with { Registered = true }) == WebViewIssue.RuntimeUnavailable);
+Check(Issue(notFound, absent with { Registered = null }) == WebViewIssue.RuntimeUnavailable);
+Check(Issue(notFound, absent with { Override = true }) == WebViewIssue.RuntimeUnavailable);
+Check(Issue(notFound, absent with { Sdk = DiscoveryState.Unknown }) == WebViewIssue.RuntimeUnavailable);
+Check(Issue(notFound, registered) == WebViewIssue.RuntimeUnavailable);
+Check(Issue(new DllNotFoundException(), absent) == WebViewIssue.Loader);
+Check(Issue(new BadImageFormatException(), registered) == WebViewIssue.Loader);
+Check(Issue(new InvalidOperationException("wrapper", new DllNotFoundException()), registered) == WebViewIssue.Loader);
+Check(Issue(new UnauthorizedAccessException(), registered) == WebViewIssue.Access);
+Check(Issue(new COMException("", unchecked((int)0x80070020)), registered) == WebViewIssue.ProfileBusy);
+Check(Issue(new COMException("", unchecked((int)0x8007139F)), registered) == WebViewIssue.ProfileBusy);
+Check(Issue(new COMException("", unchecked((int)0x80004002)), registered) == WebViewIssue.Incompatible);
+Check(Issue(new TimeoutException(), registered) == WebViewIssue.Initialization);
+Check(Issue(new FileNotFoundException(), absent) == WebViewIssue.Initialization);
+Check(Issue(null, absent) == WebViewIssue.Initialization);
+var diagnostic = WebViewStartupPolicy.Explain(new UnauthorizedAccessException("sensitive"), registered, "Arm64",
+    "player", _ => false).Diagnostic;
+Check(diagnostic.Contains("0x80070005") && diagnostic.Contains("144.0.1.2") && diagnostic.Contains("Arm64")
+    && !diagnostic.Contains("sensitive"));
+Check(!WebViewStartupPolicy.IsVersion("0.0.0.0") && !WebViewStartupPolicy.IsVersion(null)
+    && !WebViewStartupPolicy.IsVersion("144.0.0.0 beta") && WebViewStartupPolicy.IsVersion("144.0.1.2"));
+foreach (var (process, rid) in new[] { (Architecture.X64, "win-x64"), (Architecture.Arm64, "win-arm64") })
+{
+    var root = Path.GetFullPath("fixture-app");
+    var native = Path.Combine(root, "runtimes", rid, "native");
+    string? Select(Func<string, bool> exists) => WebViewStartupPolicy.LoaderFolder(root, process, exists);
+    Check(Select(_ => true) == native);
+    Check(Select(p => p == Path.Combine(native, "WebView2Loader.dll")) == native);
+    Check(Select(p => p == Path.Combine(root, "WebView2Loader.dll")) == root);
+    Check(Select(_ => false) == null);
+}
+Console.WriteLine($"{count} recovery and WebView2 startup contract checks passed (offline fixtures).");

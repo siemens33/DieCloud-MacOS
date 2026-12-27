@@ -64,13 +64,13 @@ public sealed class WebViewBridge : IDisposable
 
             async Task InitializeWithOwnerAsync(bool requestNativeOwner)
             {
-                var options = new CoreWebView2EnvironmentOptions();
+                var options = WebViewStartup.Options();
                 // Native SMTC owns the system session only in a WebView built with matching options.
                 var extraArgs = "--disable-features=" + WindowsMediaCommands.DisabledBrowserFeatures(requestNativeOwner);
                 if (useProxy)
                     extraArgs += $" --proxy-server=http://127.0.0.1:{XrayService.LocalHttpPort}";
                 options.AdditionalBrowserArguments = extraArgs;
-                var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder, options);
+                var env = await WebViewStartup.CreateAsync(userDataFolder, options);
                 cancellationToken.ThrowIfCancellationRequested();
                 await webViewControl.EnsureCoreWebView2Async(env);
                 UsesNativeMediaControls = requestNativeOwner;

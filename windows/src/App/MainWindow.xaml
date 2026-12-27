@@ -72,6 +72,9 @@
                                TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <TextBlock x:Name="ShellFailureText" TextWrapping="Wrap" Margin="0,8,0,16"
                                AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <Button x:Name="RuntimeDownloadButton" Click="RuntimeDownload_Click" Visibility="Collapsed"
+                            Content="Скачать WebView2 у Microsoft" HorizontalAlignment="Left" Margin="0,0,0,8"
+                            Padding="16,9" Style="{StaticResource ModernPrimaryButtonStyle}"/>
                     <Button x:Name="RetryShellButton" Click="RetryShell_Click" Content="Попробовать снова"
                             HorizontalAlignment="Left" Padding="16,9" Style="{StaticResource ModernPrimaryButtonStyle}"/>
                 </StackPanel>

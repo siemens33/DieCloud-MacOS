@@ -53,3 +53,29 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+; Registration is advisory: fixed / policy-managed runtimes can work without a pv value.
+; No implicit download, admin elevation, unattended prompts or installation of executables.
+Filename: "https://developer.microsoft.com/microsoft-edge/webview2/#download"; Description: "{cm:WebViewInfo}"; Flags: shellexec nowait postinstall skipifsilent unchecked; Check: NoRuntimeRegistration
+
+[CustomMessages]
+russian.WebViewInfo=WebView2 не зарегистрирован: открыть страницу Microsoft Evergreen
+english.WebViewInfo=WebView2 not registered: open the Microsoft Evergreen download page
+
+[Code]
+function HasRuntimeVersion(Root: Integer): Boolean;
+var
+  Value: String;
+  Version: Int64;
+begin
+  Result := False;
+  if RegQueryStringValue(Root, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Value) then
+    if StrToVersion(Value, Version) then
+      Result := Version > 0;
+end;
+
+function NoRuntimeRegistration: Boolean;
+begin
+  Result := not (HasRuntimeVersion(HKLM32) or HasRuntimeVersion(HKCU32));
+  if Result and IsWin64 then
+    Result := not (HasRuntimeVersion(HKLM64) or HasRuntimeVersion(HKCU64));
+end;
