@@ -1,9 +1,10 @@
 import AppKit
 import WebKit
+import ImageIO
 
 /// WKUserContentController держит handler сильно — без weak-прокси
 /// NowPlayingController не освобождается до конца жизни процесса.
-private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     weak var target: (any WKScriptMessageHandler)?
     init(target: any WKScriptMessageHandler) { self.target = target }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -106,7 +107,8 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
     private var discordPlayback = DiscordRPC.Playback()
 
     private var artworkTask: URLSessionDataTask?
-    private var artworkSession: URLSession = .shared
+    private var artworkConfiguration = URLSessionConfiguration.ephemeral
+    private var artworkGeneration = 0
     private var artworkURLString = ""
     private var artworkFallbackURLString = ""
     private var hasState = false
@@ -132,9 +134,9 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
                 kCFNetworkProxiesHTTPSProxy as String: "127.0.0.1",
                 kCFNetworkProxiesHTTPSPort as String: port
             ]
-            artworkSession = URLSession(configuration: config)
+            artworkConfiguration = config
         } else {
-            artworkSession = .shared
+            artworkConfiguration = .ephemeral
         }
 
         if !artworkURLString.isEmpty {
@@ -158,6 +160,7 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
         contentController?.removeScriptMessageHandler(forName: Self.bridgeName)
         contentController = nil
         bridgeProxy = nil
+        artworkGeneration &+= 1
         artworkTask?.cancel()
         artworkTask = nil
     }
@@ -193,39 +196,37 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
     // MARK: - Состояние из страницы
 
     private func handleState(_ body: [String: Any]) {
-        hasState = true
         let playing = body["playing"] as? Bool ?? false
+        let transportChanged = !hasState || discordPlayback.playing != playing
+        hasState = true
         let position = body["position"] as? Double ?? 0
         let duration = body["duration"] as? Double ?? 0
         discordPlayback.playing = playing
         discordPlayback.position = position
         discordPlayback.duration = duration
         onPlaybackChanged?(discordPlayback)
-        mediaMonitor.refresh()
+        // The monitor subscribes to ownership changes. Re-query on initial
+        // transport state and transitions, not every progress report.
+        if transportChanged { mediaMonitor.refresh() }
     }
 
     private func handleMeta(_ body: [String: Any]) {
-        var title = (body["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var title = String((body["title"] as? String ?? "").prefix(1024)).trimmingCharacters(in: .whitespacesAndNewlines)
         if title.lowercased().hasPrefix("current track:") {
             title = String(title.dropFirst("current track:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        let half = title.count / 2
-        if half > 2 && title.prefix(half) == title.suffix(half) {
-            title = String(title.prefix(half))
-        }
-
-        var artist = (body["artist"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var artist = String((body["artist"] as? String ?? "").prefix(1024)).trimmingCharacters(in: .whitespacesAndNewlines)
         if artist.lowercased().hasPrefix("current track:") {
             artist = String(artist.dropFirst("current track:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
         onMetadataChanged?(title, artist)
-        let artwork = body["artwork"] as? String ?? ""
-        let artworkFallback = body["artworkFallback"] as? String ?? ""
+        let artwork = Self.validArtwork(body["artwork"])
+        let artworkFallback = Self.validArtwork(body["artworkFallback"])
         discordPlayback.title = title
         discordPlayback.artist = artist
         discordPlayback.artwork = artwork.isEmpty ? artworkFallback : artwork
-        discordPlayback.trackURL = body["trackURL"] as? String ?? ""
+        discordPlayback.trackURL = String((body["trackURL"] as? String ?? "").prefix(2048))
         onPlaybackChanged?(discordPlayback)
 
         let effectivePrimary = artwork.isEmpty ? artworkFallback : artwork
@@ -242,19 +243,32 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
     private static let artworkCache: NSCache<NSString, CachedArtwork> = {
         let cache = NSCache<NSString, CachedArtwork>()
         cache.countLimit = 60
+        cache.totalCostLimit = 16 * 1024 * 1024
         return cache
     }()
 
-    private static func normalizeArtwork(data: Data, identifier: String) -> CachedArtwork? {
-        guard let decoded = NSImage(data: data),
-              let cgImage = decoded.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            return nil
-        }
-        let width = max(1, min(cgImage.width, 1024))
-        let height = max(1, min(cgImage.height, 1024))
+    static func allowsArtwork(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443,
+              let host = url.host?.lowercased() else { return false }
+        return host.range(of: #"^i[0-9]+\.sndcdn\.com$"#, options: .regularExpression) != nil
+    }
 
-        let rep = NSBitmapImageRep(cgImage: cgImage)
-        rep.size = NSSize(width: width, height: height)
+    private static func validArtwork(_ object: Any?) -> String {
+        guard let raw = object as? String, raw.utf8.count <= 4096,
+              let url = URL(string: raw), allowsArtwork(url) else { return "" }
+        return raw
+    }
+
+    private static func normalizeArtwork(data: Data, identifier: String) -> CachedArtwork? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1024
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let rep = NSBitmapImageRep(cgImage: image)
         guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.9]) else {
             return nil
         }
@@ -263,6 +277,7 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
     }
 
     private func loadArtwork(primary urlString: String, fallback: String) {
+        artworkGeneration &+= 1
         artworkTask?.cancel()
         artworkTask = nil
 
@@ -279,7 +294,7 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
     }
 
     private func fetchArtworkURL(_ currentURL: String, cacheKey: String, fallbackURL: String) {
-        guard let url = URL(string: currentURL), url.scheme?.hasPrefix("http") == true else {
+        guard let url = URL(string: currentURL), Self.allowsArtwork(url) else {
             if !fallbackURL.isEmpty && fallbackURL != currentURL {
                 fetchArtworkURL(fallbackURL, cacheKey: cacheKey, fallbackURL: "")
             }
@@ -288,24 +303,20 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
 
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
-        artworkTask = artworkSession.dataTask(with: request) { [weak self] data, response, _ in
-            let okStatus = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
-            if let data, okStatus, let cached = Self.normalizeArtwork(data: data, identifier: cacheKey) {
-                Self.artworkCache.setObject(cached, forKey: cacheKey as NSString)
-                DispatchQueue.main.async {
-                    guard let self, self.artworkURLString == cacheKey else { return }
-                    self.onArtworkReady?(cacheKey, cached.dataURL)
-                }
-                return
-            }
-
+        let generation = artworkGeneration
+        artworkTask = BoundedDownload.start(request, configuration: artworkConfiguration,
+                                             limit: 5 * 1024 * 1024, allowed: Self.allowsArtwork) { [weak self] result in
+            let artwork = try? result.map { Self.normalizeArtwork(data: $0, identifier: cacheKey) }.get()
             DispatchQueue.main.async {
-                guard let self, self.artworkURLString == cacheKey else { return }
-                if !fallbackURL.isEmpty && fallbackURL != currentURL {
+                guard let self, self.artworkGeneration == generation, self.artworkURLString == cacheKey else { return }
+                self.artworkTask = nil
+                if let artwork {
+                    Self.artworkCache.setObject(artwork, forKey: cacheKey as NSString, cost: artwork.dataURL.utf8.count)
+                    self.onArtworkReady?(cacheKey, artwork.dataURL)
+                } else if !fallbackURL.isEmpty && fallbackURL != currentURL {
                     self.fetchArtworkURL(fallbackURL, cacheKey: cacheKey, fallbackURL: "")
                 }
             }
         }
-        artworkTask?.resume()
     }
 }

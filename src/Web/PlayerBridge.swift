@@ -8,7 +8,8 @@ enum PlayerScripts {
       if (window.__diecloude && typeof window.__diecloude.play === 'function') {
         return window.__diecloude.play();
       }
-      var root = document.querySelector('.playControls') || document;
+      var root = document.querySelector('.playControls, [data-testid="play-controls"]');
+      if (!root) return false;
       var b = root.querySelector('.playControls__play, button.playControl');
       if (b && !b.classList.contains('playing')) { b.click(); return true; }
       var a = document.querySelector('audio');
@@ -22,7 +23,8 @@ enum PlayerScripts {
       if (window.__diecloude && typeof window.__diecloude.pause === 'function') {
         return window.__diecloude.pause();
       }
-      var root = document.querySelector('.playControls') || document;
+      var root = document.querySelector('.playControls, [data-testid="play-controls"]');
+      if (!root) return false;
       var b = root.querySelector('.playControls__play, button.playControl');
       if (b && b.classList.contains('playing')) { b.click(); return true; }
       var a = document.querySelector('audio');
@@ -36,7 +38,8 @@ enum PlayerScripts {
       if (window.__diecloude && typeof window.__diecloude.togglePlay === 'function') {
         return window.__diecloude.togglePlay();
       }
-      var root = document.querySelector('.playControls') || document;
+      var root = document.querySelector('.playControls, [data-testid="play-controls"]');
+      if (!root) return false;
       var b = root.querySelector('.playControls__play, button.playControl');
       if (!b) {
         var all = root.querySelectorAll('button[aria-label]');
@@ -56,7 +59,8 @@ enum PlayerScripts {
       if (window.__diecloude && typeof window.__diecloude.next === 'function') {
         return window.__diecloude.next();
       }
-      var root = document.querySelector('.playControls') || document;
+      var root = document.querySelector('.playControls, [data-testid="play-controls"]');
+      if (!root) return false;
       var b = root.querySelector('.skipControl__next, .playControls__next, .skipControls__next, button[title*="next" i], button[aria-label*="next" i], button[aria-label*="следующ" i]');
       if (b && !b.disabled && !b.classList.contains('disabled')) {
         try { b.click(); return true; } catch(_) {}
@@ -74,7 +78,8 @@ enum PlayerScripts {
       if (window.__diecloude && typeof window.__diecloude.prev === 'function') {
         return window.__diecloude.prev();
       }
-      var root = document.querySelector('.playControls') || document;
+      var root = document.querySelector('.playControls, [data-testid="play-controls"]');
+      if (!root) return false;
       var b = root.querySelector('.skipControl__previous, .playControls__prev, .playControls__previous, .skipControls__previous, button[title*="prev" i], button[aria-label*="previous" i], button[aria-label*="предыдущ" i]');
       if (b && !b.disabled && !b.classList.contains('disabled')) {
         try { b.click(); return true; } catch(_) {}

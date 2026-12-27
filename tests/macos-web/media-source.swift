@@ -46,7 +46,20 @@ import Foundation
                    return {state:c.state,ready:m.readyState,time:m.currentTime,gain:g.filters[5].gain.value,paused:m.paused,same:eq.graphs.get(m)===g,
                    playError:playError||'',audioError:audioError||'',rms:Math.sqrt(a.reduce((s,x)=>s+x*x,0)/a.length)};})()
                 """#
-                let first = try await wk.evaluateJavaScript(sample) as? [String:Any] ?? [:]
+                // AudioContext.running can precede the native decoder's first
+                // non-silent quantum. Do not compare a cold zero buffer to a
+                // warmed-up boosted sample; allow at most three seconds.
+                var first: [String:Any] = [:]
+                var previous = 0.0, stable = 0
+                for _ in 0..<32 {
+                    first = try await wk.evaluateJavaScript(sample) as? [String:Any] ?? [:]
+                    let level = first["rms"] as? Double ?? 0
+                    stable = level > 0.00001 && previous > 0 && abs(level/previous-1) < 0.02 ? stable+1 : 0
+                    if stable >= 2 { break }
+                    previous = level
+                    try await Task.sleep(nanoseconds:125_000_000)
+                }
+                guard stable >= 2 else { throw NSError(domain:"Test input never reached a stable nonzero baseline",code:1) }
                 _ = try await wk.evaluateJavaScript("if(window.qa) {window.qa.api.setAll({equalizerBands:[0,0,0,0,0,8,0,0,0,0]}); true}")
                 try await Task.sleep(nanoseconds:1_550_000_000)
                 let second = try await wk.evaluateJavaScript(sample) as? [String:Any] ?? [:]

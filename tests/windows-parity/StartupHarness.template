@@ -14,22 +14,28 @@ public class StartupHarness
         public Action? WhenChecking;
         public int StartCount, DirectCount, CheckCount;
         public Task<bool> EnsureXrayAvailableAsync() { CheckCount++; WhenChecking?.Invoke(); return Task.FromResult(Ready); }
-        public bool Start(VPNServer _) {
+        public Task<bool> StartAsync(VPNServer _, CancellationToken token) {
             StartCount++;
             if (StartThrows) throw new IOException("synthetic launcher failure");
-            return IsRunning = StartSucceeds;
+            return Task.FromResult(IsRunning = StartSucceeds);
         }
-        public bool StartDirectMode() { DirectCount++; return true; }
+        public Task<bool> StartDirectModeAsync(CancellationToken token) { DirectCount++; return Task.FromResult(true); }
     }
-    private class VpnUi { public bool PlaybackUsesLocalProxy; }
-    private readonly VpnUi _vpnWindow = new();
     private readonly SettingsState _settings;
     private readonly bool _startupVpnRequired;
     private bool _preparingStartupRoute, _startupRouteChosen, _isProxyBoundToWebView;
+    private readonly CancellationTokenSource _windowLifetime = new();
+    private readonly ShellState _shell = new();
+    private bool _isClosing = false, _startingWebView = false, _vpnBusy, _requiredRouteLost;
+    public void DropSecureRoute() {
+        _shell.ShowError("disconnected", true); _requiredRouteLost = true;
+        _settings.VPNEnabled = false; _xrayService.IsRunning = false;
+    }
+    public Task Retry(bool bypass = false) => RetryAsync(bypass);
+    private void RenderShell() {}
     public int OpenCount, UpdaterCount, HoldCount;
     public bool AutoConnectSaved => _settings.VpnAutoConnect;
     public bool IsUsingProxy => _isProxyBoundToWebView;
-    public bool DirectListenerFlag => _vpnWindow.PlaybackUsesLocalProxy;
     public bool ToolbarReportsConnected;
     public Helper Xray => _xrayService;
     private readonly Helper _xrayService = new();
@@ -55,10 +61,11 @@ public class StartupHarness
     private Task OpenSoundCloudAsync(CancellationToken _) { OpenCount++; return Task.CompletedTask; }
     private Task CheckForUpdatesAfterStartupAsync(CancellationToken _) { UpdaterCount++; return Task.CompletedTask; }
     private void ShowWebUnavailable(string text, bool waitingForVpn) {
-        if (!waitingForVpn || !text.Contains("не открыт напрямую")) throw new InvalidOperationException("Missing held-state explanation");
+        if (!waitingForVpn) throw new InvalidOperationException("Missing held-state explanation");
         HoldCount++;
     }
     private void UpdateVpnToolbarState(bool isConnected) { ToolbarReportsConnected = isConnected; }
 /* DIECLOUD_ROUTE_CHOICE */
 /* DIECLOUD_ROUTE_METHOD */
+/* DIECLOUD_RETRY_METHOD */
 }

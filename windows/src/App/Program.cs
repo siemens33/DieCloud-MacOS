@@ -41,7 +41,9 @@ public static class Program
                 MessageBox.Show("Ошибка запуска:\n" + detail, "DieCloud Error", MessageBoxButton.OK, MessageBoxImage.Error);
             };
             app.InitializeComponent();
-            app.Run();
+            // App.xaml lives in src/App rather than the assembly resource root.
+            // Construct the only main window explicitly instead of resolving a relative startup URI.
+            app.Run(new MainWindow());
         }
         catch (Exception ex)
         {

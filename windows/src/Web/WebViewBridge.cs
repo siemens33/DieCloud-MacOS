@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Web.WebView2.Core;
@@ -28,7 +27,7 @@ public sealed class WebViewBridge : IDisposable
     {
         get
         {
-            try { return RecoveryAction == WebViewRecoveryAction.None && IsSoundCloudPage(_coreWebView2?.Source); }
+            try { return RecoveryAction == WebViewRecoveryAction.None && PlayerMessage.IsPlayer(_coreWebView2?.Source); }
             catch (Exception ex) when (ex is InvalidOperationException or COMException) { return false; }
         }
     }
@@ -38,6 +37,8 @@ public sealed class WebViewBridge : IDisposable
     public event Action<double, bool>? OnVolumeReceived;
     public event Action? OnEscapeReceived;
     public event Action? OnPlayerMissing;
+    public event Action? OnPlayerFound;
+    public event Action<bool, bool>? OnHistoryChanged;
     internal event Action<WebViewBridge>? OnProcessRecoveryNeeded;
     public event Action? OnNavigationStarting;
     // Null means success; cancellation is not a connection error.
@@ -98,21 +99,39 @@ public sealed class WebViewBridge : IDisposable
 
         // Configure settings and inject the versioned theme on each document creation.
         view.Settings.IsStatusBarEnabled = false;
-        view.Settings.AreDevToolsEnabled = true;
+        view.Settings.AreDevToolsEnabled = false;
+        view.Settings.AreHostObjectsAllowed = false;
+        view.Settings.IsBuiltInErrorPageEnabled = false;
         view.Settings.IsSwipeNavigationEnabled = true;
         var script = LoadThemeEngineScript().Replace("__SETTINGS__", _settings.ToBridgeJson());
         await view.AddScriptToExecuteOnDocumentCreatedAsync(script);
         cancellationToken.ThrowIfCancellationRequested();
 
+        view.HistoryChanged += View_HistoryChanged;
+        view.NewWindowRequested += View_NewWindowRequested;
         view.NavigationStarting += View_NavigationStarting;
         view.NavigationCompleted += View_NavigationCompleted;
         SetupAdBlock(view);
         view.WebMessageReceived += CoreWebView2_WebMessageReceived;
     }
 
+    private void View_HistoryChanged(object? sender, object e)
+    {
+        if (sender is CoreWebView2 core && ReferenceEquals(core, _coreWebView2) && RecoveryAction == WebViewRecoveryAction.None)
+            OnHistoryChanged?.Invoke(core.CanGoBack, core.CanGoForward);
+    }
+
+    private void View_NewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is CoreWebView2 core && ReferenceEquals(core, _coreWebView2) && RecoveryAction == WebViewRecoveryAction.None
+            && PlayerMessage.AllowNavigation(e.Uri)) core.Navigate(e.Uri);
+    }
+
     private void View_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
         if (!ReferenceEquals(sender, _coreWebView2) || RecoveryAction != WebViewRecoveryAction.None) return;
+        if (!PlayerMessage.AllowNavigation(e.Uri)) { e.Cancel = true; return; }
         _latestNavigationId = e.NavigationId;
         OnNavigationStarting?.Invoke();
     }
@@ -162,6 +181,8 @@ public sealed class WebViewBridge : IDisposable
         _browserEnvironment = null;
         if (environment != null) Unsubscribe(() => environment.BrowserProcessExited -= Environment_BrowserProcessExited);
         if (view == null) return;
+        Unsubscribe(() => view.HistoryChanged -= View_HistoryChanged);
+        Unsubscribe(() => view.NewWindowRequested -= View_NewWindowRequested);
         Unsubscribe(() => view.ProcessFailed -= View_ProcessFailed);
         Unsubscribe(() => view.NavigationStarting -= View_NavigationStarting);
         Unsubscribe(() => view.NavigationCompleted -= View_NavigationCompleted);
@@ -190,108 +211,36 @@ public sealed class WebViewBridge : IDisposable
 
     private void SetupAdBlock(CoreWebView2 view)
     {
-        // Specific ad-network filters to avoid intercepting legitimate SoundCloud media streams
-        view.AddWebResourceRequestedFilter("*doubleclick.net*", CoreWebView2WebResourceContext.All);
-        view.AddWebResourceRequestedFilter("*google-analytics.com*", CoreWebView2WebResourceContext.All);
-        view.AddWebResourceRequestedFilter("*googlesyndication.com*", CoreWebView2WebResourceContext.All);
-        view.AddWebResourceRequestedFilter("*googleadservices.com*", CoreWebView2WebResourceContext.All);
-        view.AddWebResourceRequestedFilter("*scorecardresearch.com*", CoreWebView2WebResourceContext.All);
-        view.AddWebResourceRequestedFilter("*amazon-adsystem.com*", CoreWebView2WebResourceContext.All);
-        view.AddWebResourceRequestedFilter("*moatads.com*", CoreWebView2WebResourceContext.All);
-        view.AddWebResourceRequestedFilter("*adnxs.com*", CoreWebView2WebResourceContext.All);
-        view.AddWebResourceRequestedFilter("*ads.soundcloud.com*", CoreWebView2WebResourceContext.All);
-
+        foreach (var pattern in RequestFilter.Shared.Patterns)
+            view.AddWebResourceRequestedFilter(pattern, CoreWebView2WebResourceContext.All,
+                CoreWebView2WebResourceRequestSourceKinds.All);
         view.WebResourceRequested += View_WebResourceRequested;
     }
 
     private void View_WebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs args)
     {
         if (sender is not CoreWebView2 view || !ReferenceEquals(view, _coreWebView2) ||
-            RecoveryAction != WebViewRecoveryAction.None || !_settings.AdBlock || !IsAdUrl(args.Request.Uri))
+            RecoveryAction != WebViewRecoveryAction.None || !_settings.AdBlock
+            || !RequestFilter.Shared.Blocks(args.Request.Uri, args.ResourceContext is CoreWebView2WebResourceContext.Image
+                or CoreWebView2WebResourceContext.Script or CoreWebView2WebResourceContext.Media
+                or CoreWebView2WebResourceContext.Fetch or CoreWebView2WebResourceContext.XmlHttpRequest))
             return;
         args.Response = view.Environment.CreateWebResourceResponse(
             Stream.Null, 204, "No Content", "Content-Type: text/plain");
     }
 
-    private static bool IsAdUrl(string url)
-    {
-        var lower = url.ToLowerInvariant();
-
-        // Safeguard: Never block SoundCloud's media audio streams or API
-        if (lower.Contains(".sndcdn.com") || lower.Contains("api-v2.soundcloud.com/media"))
-        {
-            return false;
-        }
-
-        return lower.Contains("doubleclick.net") ||
-               lower.Contains("google-analytics.com") ||
-               lower.Contains("googlesyndication.com") ||
-               lower.Contains("googleadservices.com") ||
-               lower.Contains("scorecardresearch.com") ||
-               lower.Contains("amazon-adsystem.com") ||
-               lower.Contains("moatads.com") ||
-               lower.Contains("adnxs.com") ||
-               lower.Contains("ads.soundcloud.com") ||
-               lower.Contains("/audio-ads");
-    }
-
-    private static bool IsSoundCloudPage(string? source) =>
-        Uri.TryCreate(source, UriKind.Absolute, out var uri)
-        && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo)
-        && uri.Host is "soundcloud.com" or "www.soundcloud.com" or "m.soundcloud.com";
-
     private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (!ReferenceEquals(sender, _coreWebView2) || !HasTrustedPlayerDocument) return;
-        try
+        if (!ReferenceEquals(sender, _coreWebView2) || !HasTrustedPlayerDocument || !PlayerMessage.IsPlayer(e.Source)
+            || PlayerMessage.Parse(e.WebMessageAsJson) is not { } message) return;
+        switch (message.Type)
         {
-            if (!IsSoundCloudPage(e.Source)) return;
-            var json = e.WebMessageAsJson;
-            if (json.Length > 32_768) return;
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-
-            if (!root.TryGetProperty("type", out var typeProp)) return;
-            var type = typeProp.GetString();
-
-            var container = root.TryGetProperty("payload", out var p) ? p : root;
-
-            if (type == "meta")
-            {
-                var title = container.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
-                var artist = container.TryGetProperty("artist", out var a) ? a.GetString() ?? "" : "";
-                var artwork = container.TryGetProperty("artwork", out var art) ? art.GetString() ?? "" : "";
-                var trackURL = container.TryGetProperty("trackURL", out var u) ? u.GetString() ?? "" : "";
-
-                OnMetaReceived?.Invoke(title, artist, artwork, trackURL);
-            }
-            else if (type == "state")
-            {
-                bool playing = container.TryGetProperty("playing", out var pVal) && pVal.GetBoolean();
-                double pos = container.TryGetProperty("position", out var posVal) ? posVal.GetDouble() : 0;
-                double dur = container.TryGetProperty("duration", out var durVal) ? durVal.GetDouble() : 0;
-
-                OnPlaybackStateReceived?.Invoke(playing, pos, dur);
-            }
-            else if (type == "volume")
-            {
-                double vol = container.TryGetProperty("volume", out var v) ? v.GetDouble() : 0.8;
-                bool muted = container.TryGetProperty("muted", out var m) && m.GetBoolean();
-
-                OnVolumeReceived?.Invoke(vol, muted);
-            }
-            else if (type == "escape")
-            {
-                OnEscapeReceived?.Invoke();
-            }
-            else if (type == "playerMissing")
-            {
-                OnPlayerMissing?.Invoke();
-            }
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"Error processing WebMessage: {ex.Message}");
+            case "meta": OnMetaReceived?.Invoke(message.Title, message.Artist, message.Artwork, message.Track); break;
+            case "state": OnPlaybackStateReceived?.Invoke(message.Flag, message.Value, message.Duration); break;
+            case "volume": OnVolumeReceived?.Invoke(message.Value, message.Flag); break;
+            case "escape": OnEscapeReceived?.Invoke(); break;
+            case "playerMissing": OnPlayerMissing?.Invoke(); break;
+            case "playerFound": OnPlayerFound?.Invoke(); break;
         }
     }
 

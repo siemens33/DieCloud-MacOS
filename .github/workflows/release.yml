@@ -82,21 +82,24 @@ jobs:
         run: |
           python3 scripts/check_version.py --tag "$GITHUB_REF_NAME"
           (cd release-assets && sha256sum --check SHA256SUMS.txt)
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+          # Abort if the listing fails; a connectivity error is not proof of absence.
+          tags="$(gh api --hostname github.com --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$tags"; then
             echo 'A release or draft already exists. Nothing will be overwritten.'
             exit 1
           fi
+          version="$(python3 scripts/check_version.py --tag "$GITHUB_REF_NAME")"
           display_version="$(python3 scripts/check_version.py --tag "$GITHUB_REF_NAME" --display)"
           {
             printf '%s\n\n' '> Тестовый черновик. DMG подписан ad-hoc, не нотариализован. Не публикуйте этот черновик с тестовыми файлами. Инструкция по подготовке публичного пакета: docs/macos-distribution.md.'
             cat RELEASE_NOTES.md
           } > "$RUNNER_TEMP/diecloud-test-notes.md"
           gh release create "$GITHUB_REF_NAME" \
-            release-assets/DieCloud-macos-universal.dmg \
-            release-assets/DieCloud-Windows-Setup-win-x64.exe \
-            release-assets/DieCloud-Windows-Setup-win-arm64.exe \
-            release-assets/DieCloud-Windows-Portable-win-x64.zip \
-            release-assets/DieCloud-Windows-Portable-win-arm64.zip \
+            "release-assets/DieCloud-$version-macos-universal.dmg" \
+            "release-assets/DieCloud-$version-Setup-x64.exe" \
+            "release-assets/DieCloud-$version-Setup-arm64.exe" \
+            "release-assets/DieCloud-$version-windows-x64.zip" \
+            "release-assets/DieCloud-$version-windows-arm64.zip" \
             release-assets/SHA256SUMS.txt \
-            --draft --prerelease --verify-tag --title "DieCloud $display_version — тестовый черновик" \
+            --repo "$GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "DieCloud $display_version — тестовый черновик" \
             --notes-file "$RUNNER_TEMP/diecloud-test-notes.md"

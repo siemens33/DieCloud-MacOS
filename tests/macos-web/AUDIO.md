@@ -1,20 +1,6 @@
 # Native WKWebView audio smoke
 
-Use the Xcode command-line tools on macOS. The default run is offline:
-
-```sh
-bash tests/macos-web/audio.sh
-```
-
-An optional public-page check explicitly enables a short, low-volume SoundCloud playback attempt. Run from the repository root:
-
-```sh
-bash tests/macos-web/audio.sh . --live
-```
-
-Both runs use the shared engine, a hidden window and a fresh non-persistent store. There is no installed app, login, VPN or security change, media download, or system-volume adjustment. The online attempt uses the artist's public Unity track and only the page's actual Play control, after declining optional cookies if offered; it stops rather than clicking through an authentication overlay.
-
-Observed on Apple Silicon macOS 27.3: the generated WAV's media clock advanced, but its media-element graph input measured zero. An internal 1 kHz oscillator fed into the actual product EQ graph then measured +8.00 dB at the +8 dB setting. Turning EQ off restored RMS; normalization applied −24 dB / 4:1. This verifies downstream processing, not live media routing or audibility. The public page returned HTTP 200, but SoundCloud's authentication overlay intercepted Play. No live playback, Pause/Resume or audible result was confirmed.
+Run bash tests/macos-web/audio.sh with the macOS command-line tools. The test only opens a generated local 1 kHz fixture in a hidden, non-persistent WebKit view. A zero-gain node after the analyser prevents physical audio output. There is no network access, account, installed application or system-volume change. A generated oscillator is injected into the production filter chain to measure downstream EQ, bypass and normalization. This alone is not evidence that a real media element was routed into the graph; run the decoded WAV test below as well.
 
 ## Offline decoded WAV and transport
 

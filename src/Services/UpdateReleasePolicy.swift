@@ -26,7 +26,7 @@ struct UpdateVersion: Comparable, CustomStringConvertible {
     }
 
     var description: String { "\(major).\(minor).\(patch)" }
-    var displayVersion: String { patch == 0 ? "\(major).\(minor)" : description }
+    var displayVersion: String { description }
 }
 
 struct UpdateRepository {
@@ -122,7 +122,7 @@ enum UpdateReleasePolicy {
             if let best, version <= best.version { continue }
 
             // The 5.0.x pipeline published a universal DMG under the old product name.
-            var names = ["DieCloud-macos-universal.dmg"]
+            var names = ["DieCloud-\(version)-macos-universal.dmg", "DieCloud-macos-universal.dmg"]
             if version.major == 5 && version.minor == 0 { names.append("DieCloude.dmg") }
 
             for name in names {

@@ -14,7 +14,7 @@ const product = js.replace('__SETTINGS__',JSON.stringify(settings));
 const fixtureURL='https://soundcloud.com/__local_fixture__';
 const shots=process.env.DC51_SCREENSHOTS;
 
-test('5.1 canonical web theme • intercepted local layout/controls', {timeout:100000}, async t=>{
+test('5.2 shared player theme • intercepted local layout/controls', {timeout:100000}, async t=>{
   const browser = await chromium.launch({
     headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE || undefined,
     args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']
@@ -113,7 +113,7 @@ test('5.1 canonical web theme • intercepted local layout/controls', {timeout:1
     await page.keyboard.press('Tab');await page.locator('[data-event="next"]').focus();
     assert.equal(await evalP(()=>getComputedStyle(document.activeElement).outlineStyle),'solid');
   });
-  await t.test('selective glass, matte player and opaque accessibility fallbacks', async()=>{
+  await t.test('shared matte surfaces, preserved art and accessible contrast', async()=>{
     await page.setViewportSize({width:1000,height:720});
     await route('track');
     await theme({appearance:'dark'});
@@ -127,17 +127,18 @@ test('5.1 canonical web theme • intercepted local layout/controls', {timeout:1
     ));
     const setPrefs=features=>session.send('Emulation.setEmulatedMedia',{features:Object.entries(features).map(([name,value])=>({name,value}))});
     const glass=await surfaces();
+    assert.match(await evalP(()=>getComputedStyle(document.querySelector('.trackItem__trackTitle')).fontFamily),/DieCloud Onest/);
     for(const key of ['header','menu','title']) {
-      assert.match(glass[key].blur,/^blur/);assert.match(glass[key].color,/^rgba/);assert.match(glass[key].image,/gradient/);
+      assert.equal(glass[key].blur,'none');assert.match(glass[key].color,/^rgb[(]/);assert.equal(glass[key].image,'none');
     }
     assert.equal(glass.art.blur,'none');assert.match(glass.art.image,/191, 170, 137/);
     assert.equal(glass.dock.blur,'none');assert.equal(glass.dock.image,'none');assert.match(glass.dock.color,/^rgb[(]/);
-    await snap('glass-menu-dark-1000');
+    await snap('matte-menu-dark-1000');
     await theme({appearance:'light'});
     const light=await surfaces();
     assert.notEqual(light.header.color,glass.header.color);assert.notEqual(light.menu.fg,glass.menu.fg);
     assert.equal(light.title.fg,glass.title.fg,'image-bound labels retain white text in either theme');
-    await snap('glass-menu-light-1000');
+    await snap('matte-menu-light-1000');
     for(const [name,value] of [['prefers-reduced-transparency','reduce'],['prefers-contrast','more'],['forced-colors','active']]) {
       await setPrefs({[name]:value});
       assert.ok(await evalP(([k,v])=>matchMedia('('+k+': '+v+')').matches,[name,value]),name);

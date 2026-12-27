@@ -17,7 +17,7 @@ for (let i = 0; i < 48000; i++) example.writeInt16LE(Math.round(1250 * Math.sin(
 const bands = [32,64,125,250,500,1000,2000,4000,8000,16000];
 const flat = bands.map(() => 0);
 
-test('production equalizer changes the level of a local 1 kHz input, without reattaching playback', {timeout:45000}, async (t) => {
+for (const rate of [48000,16000]) test('production equalizer on '+rate+' Hz output boosts a real local 1 kHz input without reattachment', {timeout:45000}, async (t) => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.CHROMIUM_EXECUTABLE || undefined, args:['--disable-dev-shm-usage']});
   t.after(() => browser.close());
   const context = await browser.newContext();
@@ -32,7 +32,10 @@ test('production equalizer changes the level of a local 1 kHz input, without rea
     `});
     return route.abort();
   });
-  await context.addInitScript({content:engine.replace('__SETTINGS__',JSON.stringify({
+  // Fix only the test device rate; all nodes, samples, filters and measurements are real.
+  await context.addInitScript({content:`{const Native=window.AudioContext;
+    window.AudioContext=class extends Native {constructor(options={}){super({...options,sampleRate:${rate}});}};}
+  `+engine.replace('__SETTINGS__',JSON.stringify({
     modernDesign:false,adBlock:false, equalizerEnabled:true, equalizerNormalization:false,
     equalizerBands:flat, volume:0.8, isMuted:false,
   }))});
@@ -65,7 +68,9 @@ test('production equalizer changes the level of a local 1 kHz input, without rea
       playing:!media.paused, sameGraph:window.__diecloudeEqualizer.graphs.get(media)===graph};
   },settings);
   const base = await readings({equalizerEnabled:true,equalizerBands:flat});
-  assert.deepEqual(base.freqs,bands);
+  assert.deepEqual(base.freqs,bands.map(f=>Math.min(f,rate/2)));
+  const all=await readings({equalizerEnabled:true,equalizerBands:bands.map(()=>2)});
+  assert.deepEqual(all.gains,bands.map(f=>f < rate/2 ? 2 : 0));
   assert.ok(base.rms>0.005 && base.playing && base.sameGraph,'non-silent actual audio signal');
   const boostedBands=flat.map((n,i)=>i===5 ? 8 : n);
   const boost = await readings({equalizerBands:boostedBands});
@@ -79,5 +84,5 @@ test('production equalizer changes the level of a local 1 kHz input, without rea
   assert.equal(normalization.ratio,4);
   assert.ok(normalization.sameGraph && normalization.playing);
   assert.deepEqual(errors,[]);
-  console.log(`Synthetic 1 kHz: measured ${delta.toFixed(2)} dB at +8 dB, real Chromium audio graph`);
+  console.log(`Synthetic 1 kHz (output ${rate} Hz): measured ${delta.toFixed(2)} dB at +8 dB, real Chromium audio graph`);
 });

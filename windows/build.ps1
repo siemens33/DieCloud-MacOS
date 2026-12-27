@@ -23,10 +23,10 @@ $root = Split-Path -Parent $PSScriptRoot
 $projectFile = Join-Path $PSScriptRoot 'DieCloud.csproj'
 $version = & python (Join-Path $root 'scripts/check_version.py')
 if ($LASTEXITCODE -ne 0) { throw "Release metadata check failed ($LASTEXITCODE)." }
-$displayVersion = & python (Join-Path $root 'scripts/check_version.py') --display
-if ($LASTEXITCODE -ne 0) { throw "Release display metadata check failed ($LASTEXITCODE)." }
+# Use the full version in installer metadata; the short label is for prose only.
+$displayVersion = $version
 $compiler = Find-InnoCompiler -CompilerPath $CompilerPath
-$spec = Get-DieCloudInstallerSpec -Runtime $Runtime
+$spec = Get-DieCloudInstallerSpec -Runtime $Runtime -Version $version
 
 $target = Join-Path $PSScriptRoot "build\$Runtime\artifacts"
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("diecloud-" + [guid]::NewGuid().ToString('N'))
@@ -53,15 +53,8 @@ try {
 
         $archive = Join-Path $stage $dependency
         Invoke-WebRequest -Uri "https://github.com/XTLS/Xray-core/releases/download/$($lock.version)/$dependency" -OutFile $archive -TimeoutSec 120
-        if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
-            throw "SHA-256 mismatch for $dependency"
-        }
-        $unpacked = Join-Path $stage 'xray'
-        Expand-Archive -LiteralPath $archive -DestinationPath $unpacked
-        Copy-Item -LiteralPath (Join-Path $unpacked 'xray.exe') -Destination (Join-Path $publish 'xray.exe')
-        Copy-Item -LiteralPath (Join-Path $unpacked 'LICENSE') -Destination (Join-Path $publish 'Xray-LICENSE.txt')
-        Copy-Item -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md') -Destination $publish
-        Compress-Archive -Path (Join-Path $publish '*') -DestinationPath $portable
+        & python (Join-Path $PSScriptRoot 'package_portable.py') $Runtime $publish $archive $portable
+        if ($LASTEXITCODE -ne 0) { throw "Windows portable package creation failed ($LASTEXITCODE)." }
     }
 
     & python (Join-Path $root 'scripts/release_assets.py') verify-portable $Runtime $portable

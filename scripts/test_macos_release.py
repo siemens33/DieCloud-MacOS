@@ -37,7 +37,8 @@ class SigningTests(unittest.TestCase):
     def fake_tool(self, operation, tool, *args):
         self.calls.append((operation, tool, args))
         if tool == "ditto":
-            shutil.copytree(*args)
+            self.assertEqual(args[:2], ("--noextattr", "--norsrc"))
+            shutil.copytree(*args[2:])
         elif tool == "hdiutil" and args[0] == "create":
             Path(args[-1]).write_bytes(b"mock image")
         elif tool == "codesign" and args[0] == "--display":

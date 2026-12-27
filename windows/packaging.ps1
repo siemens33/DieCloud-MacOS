@@ -117,12 +117,16 @@ function Get-DieCloudInstallerSpec {
     param(
         [Parameter(Mandatory)]
         [ValidateSet('win-x64', 'win-arm64')]
-        [string] $Runtime
+        [string] $Runtime,
+        [Parameter(Mandatory)]
+        [ValidatePattern('^\d+\.\d+\.\d+$')]
+        [string] $Version
     )
     $rid = $Runtime.ToLowerInvariant()
+    $cpu = $rid.Substring(4)
     return @{
-        InstallerName = "DieCloud-Windows-Setup-$rid"
-        PortableName = "DieCloud-Windows-Portable-$rid.zip"
+        InstallerName = "DieCloud-$Version-Setup-$cpu"
+        PortableName = "DieCloud-$Version-windows-$cpu.zip"
         AllowedArchitectures = if ($rid -eq 'win-arm64') { 'arm64' } else { 'x64compatible and not arm64' }
     }
 }

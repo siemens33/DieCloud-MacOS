@@ -12,7 +12,7 @@ namespace DieCloud.Services;
 public sealed class UpdateManager
 {
     private static readonly UpdateVersion? InstalledVersion = GetAppVersion();
-    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
     public static string CurrentVersion => InstalledVersion?.DisplayVersion ?? "неизвестно";
 
     private bool _checking;
@@ -114,10 +114,10 @@ public sealed class UpdateManager
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or System.IO.IOException)
         {
             if (CanPresent() && _requestedDetails)
-                ShowMessage(owner, "Не удалось проверить обновления", ex.Message);
+                ShowMessage(owner, "Не удалось проверить обновления", "Проверьте подключение к интернету и повторите попытку позже.");
         }
         finally
         {

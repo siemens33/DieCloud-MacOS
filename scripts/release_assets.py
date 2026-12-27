@@ -1,21 +1,30 @@
 """Validate packages offline and stage a deterministic release asset set."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import shutil
 import struct
+import stat
 import sys
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from zipfile import BadZipFile, ZipFile
 
+from check_version import version_at
+
 ROOT = Path(__file__).resolve().parents[1]
 MACHINE = {"win-x64": 0x8664, "win-arm64": 0xAA64}
-MACOS_NAME = "DieCloud-macos-universal.dmg"
+RESERVED_WINDOWS_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)),
+                          *(f"lpt{i}" for i in range(1, 10))}
+VERSION = version_at(ROOT)
+MACOS_NAME = f"DieCloud-{VERSION}-macos-universal.dmg"
 GROUPS = {
     "diecloud-macos": (MACOS_NAME,),
     **{
-        f"diecloud-{rid}": (f"DieCloud-Windows-Setup-{rid}.exe", f"DieCloud-Windows-Portable-{rid}.zip")
+        f"diecloud-{rid}": (f"DieCloud-{VERSION}-Setup-{rid[4:]}.exe",
+                           f"DieCloud-{VERSION}-windows-{rid[4:]}.zip")
         for rid in MACHINE
     }
 }
@@ -40,7 +49,12 @@ def pe_machine(stream: BinaryIO) -> int:
     return struct.unpack_from("<H", header, 4)[0]
 
 
-def verify_portable(runtime: str, path: Path, engine: bytes) -> None:
+def verify_portable(runtime: str, path: Path, engine: bytes, *,
+                    shell: bytes | None = None, adblock: bytes | None = None,
+                    font_license: bytes | None = None) -> None:
+    shell = (ROOT / "resources/shell.html").read_bytes() if shell is None else shell
+    adblock = (ROOT / "resources/adblock-rules.json").read_bytes() if adblock is None else adblock
+    font_license = (ROOT / "ui/fonts/OFL.txt").read_bytes() if font_license is None else font_license
     required = {
         "DieCloud.exe",
         "DieCloud.dll",
@@ -52,10 +66,17 @@ def verify_portable(runtime: str, path: Path, engine: bytes) -> None:
         "Microsoft.Windows.SDK.NET.dll",
         "WinRT.Runtime.dll",
         "resources/theme-engine.js",
+        "resources/shell.html",
         "resources/adblock-rules.json",
         "xray.exe",
         "Xray-LICENSE.txt",
         "THIRD_PARTY_NOTICES.md",
+        "notices/dotnet-LICENSE.txt",
+        "notices/dotnet-THIRD-PARTY-NOTICES.txt",
+        "notices/windowsdesktop-LICENSE.txt",
+        "notices/webview2-LICENSE.txt",
+        "notices/webview2-NOTICE.txt",
+        "notices/Onest-OFL.txt",
     }
     require_package(path)
     with ZipFile(path) as archive:
@@ -65,7 +86,10 @@ def verify_portable(runtime: str, path: Path, engine: bytes) -> None:
             original = info.filename
             name = PurePosixPath(original)
             if (name.is_absolute() or ".." in name.parts or "\\" in original or ":" in original
-                    or name.as_posix() != original.rstrip("/")):
+                    or name.as_posix() != original.rstrip("/")
+                    or any(component.endswith((" ", ".")) or component.split(".")[0].lower() in RESERVED_WINDOWS_NAMES
+                           for component in name.parts)
+                    or stat.S_ISLNK(info.external_attr >> 16)):
                 raise ValueError(f"Unexpected ZIP entry path: {original!r}")
             if info.is_dir():
                 continue
@@ -76,11 +100,16 @@ def verify_portable(runtime: str, path: Path, engine: bytes) -> None:
         for name in sorted(required):
             if (entry := members.get(name.casefold())) is None or not entry.file_size:
                 raise ValueError(f"{runtime} portable package missing {name}")
-        if archive.read(members["resources/theme-engine.js"]) != engine:
-            raise ValueError(f"{runtime} package contains a different theme engine")
         assembly = archive.read(members["diecloud.dll"])
-        if b"DieCloud.resources.theme-engine.js" not in assembly or engine not in assembly:
-            raise ValueError(f"{runtime} package is missing the canonical embedded theme engine")
+        for asset, label, expected in (
+                ("theme-engine.js", "theme engine", engine), ("shell.html", "shared shell", shell),
+                ("adblock-rules.json", "adblock rules", adblock)):
+            if archive.read(members[f"resources/{asset}"]) != expected:
+                raise ValueError(f"{runtime} package contains a different {label}")
+            if f"DieCloud.resources.{asset}".encode("ascii") not in assembly or expected not in assembly:
+                raise ValueError(f"{runtime} package is missing the canonical embedded {label}")
+        if archive.read(members["notices/onest-ofl.txt"]) != font_license:
+            raise ValueError(f"{runtime} package contains a different Onest font license")
         candidates = [
             name for name in ("webview2loader.dll", f"runtimes/{runtime}/native/webview2loader.dll")
             if name in members
@@ -115,6 +144,14 @@ def assemble(artifacts: Path, destination: Path) -> None:
             source = directory / name
             require_package(source)
             staged.append(source)
+
+    # Cross-check the archived payloads again after CI artifact transport.
+    # This rejects a ZIP built from a different branch even when its filename matches.
+    engine = (ROOT / "resources/theme-engine.js").read_bytes()
+    for runtime in MACHINE:
+        group = f"diecloud-{runtime}"
+        portable = GROUPS[group][1]
+        verify_portable(runtime, artifacts / group / portable, engine)
 
     # Validate every group before producing output. Never overwrite an existing release set.
     destination.mkdir(parents=True, exist_ok=False)

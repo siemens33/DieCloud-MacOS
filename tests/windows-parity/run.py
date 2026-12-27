@@ -9,7 +9,7 @@ import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--repo", type=Path, required=True, help="DieCloud checkout")
-parser.add_argument("--dotnet", default="dotnet", help="Path or command for .NET 8 SDK")
+parser.add_argument("--dotnet", default="dotnet", help="Path or command for .NET 10 SDK")
 args = parser.parse_args()
 repo = args.repo.resolve()
 evidence = Path(__file__).resolve().parent
@@ -19,6 +19,10 @@ stop = main.index("    private async Task CheckForUpdatesAfterStartupAsync", sta
 choice = next(line for line in main.splitlines() if "private enum StartupRouteChoice" in line)
 harness = (evidence / "StartupHarness.template").read_text(encoding="utf-8")
 harness = harness.replace("/* DIECLOUD_ROUTE_CHOICE */", choice).replace("/* DIECLOUD_ROUTE_METHOD */", main[start:stop])
+
+network = (repo / "windows/src/App/MainWindow.Network.cs").read_text(encoding="utf-8")
+retry = network[network.index("    private async Task RetryAsync("):network.index("    private async Task RunVpnCommandAsync(")]
+harness = harness.replace("/* DIECLOUD_RETRY_METHOD */", retry)
 
 with tempfile.TemporaryDirectory(prefix="diecloud-parity-") as temporary:
     temp = Path(temporary)

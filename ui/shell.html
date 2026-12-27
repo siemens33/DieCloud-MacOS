@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@HASH@'; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; object-src 'none'; connect-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DieCloud</title>
+  <style>@CSS@</style>
+</head>
+<body>
+  <header id="toolbar" hidden>
+    <div class="brand"><i data-icon="wave"></i>DieCloud</div>
+    <div class="group" role="group" aria-label="Навигация">
+      <button data-action="back" data-icon="back" title="Назад" disabled></button>
+      <button data-action="forward" data-icon="forward" title="Вперёд" disabled></button>
+      <button data-action="home" data-icon="home" title="Главная"></button>
+      <button data-action="reload" data-icon="refresh" title="Обновить страницу"></button>
+    </div>
+    <span id="track"></span>
+    <div class="group" role="group" aria-label="Инструменты">
+      <button id="commands" data-action="commands" title="Пульт плеера"><i data-icon="controls"></i><span>Пульт</span></button>
+      <button data-action="toggleAdBlock" data-icon="shield" title="Режим без рекламы"></button>
+      <button data-action="vpn" data-icon="lock" title="VPN"></button>
+      <button data-action="settings" data-icon="settings" title="Настройки"></button>
+    </div>
+  </header>
+
+  <main id="welcome" class="full" hidden>
+    <div class="intro">
+      <div class="copy">
+        <div class="product"><i data-icon="wave"></i>DieCloud <span class="version"></span></div>
+        <h1>Ваш SoundCloud.<br>Ваш звук.</h1>
+        <p>Открывайте треки в привычной ленте и настраивайте звучание прямо в плеере.</p>
+        <div class="features">
+          <div><i data-icon="controls"></i>Пульт с поиском команд</div>
+          <div><i data-icon="eq"></i>10 полос эквалайзера и 6 пресетов</div>
+          <div><i data-icon="focus"></i>Режим фокуса без лишних панелей</div>
+        </div>
+        <button data-action="welcomeDone" class="primary">Начать слушать<i data-icon="arrow"></i></button>
+      </div>
+      <svg class="disc" viewBox="-180 -180 360 360" aria-hidden="true">
+        <g id="spectrum" fill="none" stroke-linecap="round"></g>
+        <circle r="71" fill="none" stroke="var(--dc-line)"/>
+        <circle r="60" fill="none" stroke="var(--dc-line)"/>
+        <path d="M-31-7V7M-19-20V20M-7-11V11M5-29V29M17-15V15M29-6V6"
+              fill="none" stroke="currentColor" stroke-width="6.8" stroke-linecap="round"/>
+      </svg>
+    </div>
+  </main>
+  <main id="error" class="full" hidden>
+    <div class="empty">
+      <i data-icon="offline" class="hero-icon"></i>
+      <h1>Не удалось открыть SoundCloud</h1>
+      <p id="error-message"></p>
+      <div class="actions">
+        <button data-action="retry" class="primary"><i data-icon="refresh"></i>Повторить</button>
+        <button data-action="vpn" class="secondary"><i data-icon="lock"></i>Настроить VPN</button>
+      </div>
+      <button data-action="bypass" class="quiet" hidden>Продолжить без VPN</button>
+    </div>
+  </main>
+
+  <main id="panel" hidden>
+    <div class="head">
+      <div class="bar"><h1>Настройки</h1><span class="version"></span>
+        <button data-action="close" data-icon="close" title="Закрыть настройки (Esc)"></button>
+      </div>
+      <nav role="tablist" aria-label="Разделы настроек">
+        <button role="tab" id="tab-appearance" aria-controls="appearance"><i data-icon="palette"></i>Вид</button>
+        <button role="tab" id="tab-sound" aria-controls="sound"><i data-icon="eq"></i>Звук</button>
+        <button role="tab" id="tab-services" aria-controls="services"><i data-icon="grid"></i>Сервисы</button>
+        <button role="tab" id="tab-vpn" aria-controls="vpn"><i data-icon="lock"></i>VPN</button>
+      </nav>
+    </div>
+    <div id="body">
+      <p id="engine" role="status" hidden>Оформление страницы недоступно. Обновите страницу через верхнюю панель.</p>
+      <section id="appearance" role="tabpanel" aria-labelledby="tab-appearance" hidden>
+        <h2>Тема</h2>
+        <div class="choices" data-key="appearance" role="group" aria-label="Тема">
+          <button data-value="system"><i data-icon="system"></i>Система</button>
+          <button data-value="light"><i data-icon="sun"></i>Светлая</button>
+          <button data-value="dark"><i data-icon="moon"></i>Тёмная</button>
+        </div>
+        <h2>Акцент</h2>
+        <div class="choices swatches" data-key="accent" role="group" aria-label="Цветовой акцент">
+          <button data-value="mono"><i></i>Моно</button>
+          <button data-value="amber"><i></i>Янтарь</button>
+          <button data-value="blue"><i></i>Синий</button>
+          <button data-value="system"><i data-icon="system"></i>Система</button>
+        </div>
+        <h2>Страница и обложки</h2>
+        <div class="card" id="design"></div>
+        <button data-action="resetDesign" class="quiet"><i data-icon="reset"></i>Сбросить оформление</button>
+      </section>
+
+      <section id="sound" role="tabpanel" aria-labelledby="tab-sound" hidden>
+        <div id="processing" class="card"></div>
+        <div class="subhead"><h2>Эквалайзер</h2><span id="sound-state"></span></div>
+        <div class="card graph">
+          <div id="bands"></div>
+          <div class="legend"><span>Частота, Гц</span><span>±12 дБ</span></div>
+        </div>
+        <div class="subhead"><h2>Пресет</h2><span id="custom" hidden>Вручную</span></div>
+        <div id="presets" role="group" aria-label="Пресет эквалайзера"></div>
+        <p class="note">Для точной настройки используйте стрелки. Двойной щелчок по полосе вернёт её к 0 дБ.</p>
+      </section>
+      <section id="services" role="tabpanel" aria-labelledby="tab-services" hidden>
+        <h2>Прослушивание</h2>
+        <div id="listening" class="card"></div>
+        <h2>Discord</h2>
+        <div class="card">
+          <div id="presence"></div>
+          <div class="field">
+            <label for="discord">Client ID <span>необязательно</span></label>
+            <input id="discord" type="text" inputmode="numeric" placeholder="1305221998971486258" maxlength="20" spellcheck="false" autocomplete="off">
+            <small id="discord-note">Оставьте поле пустым для стандартного ID.</small>
+          </div>
+        </div>
+        <h2>О приложении</h2>
+        <div class="card about">
+          <div class="product"><i data-icon="wave"></i>DieCloud <span class="version"></span></div>
+          <p>Плеер SoundCloud для macOS и Windows<br>Разработчик — siemens</p>
+          <button data-action="updates" class="secondary"><i data-icon="refresh"></i>Проверить обновления</button>
+        </div>
+      </section>
+      <section id="vpn" role="tabpanel" aria-labelledby="tab-vpn" hidden>
+        <div class="subhead"><h2>VPN для DieCloud</h2><span id="connection"></span></div>
+        <div class="card">
+          <div class="field">
+            <label for="key">Ссылка на подписку или ключ</label>
+            <div class="inline">
+              <input id="key" type="password" placeholder="Вставьте ключ" autocomplete="off" spellcheck="false" maxlength="65536">
+              <button data-action="vpnImport" class="secondary">Загрузить</button>
+            </div>
+            <small>Настройки сети других приложений не изменятся.</small>
+          </div>
+          <div id="auto"></div>
+        </div>
+        <div class="subhead"><h2>Серверы</h2><button data-action="vpnPing" class="text">Проверить пинг</button></div>
+        <div class="card">
+          <div id="server-filter" class="field" hidden>
+            <label for="server-query">Найти сервер</label>
+            <input id="server-query" type="search" placeholder="Название или протокол" maxlength="160" autocomplete="off" spellcheck="false">
+          </div>
+          <p id="no-matches" hidden>Ничего не найдено. Измените запрос.</p>
+          <div id="no-servers"><i data-icon="globe"></i><strong>Список пока пуст</strong><p>Загрузите подписку, чтобы выбрать сервер.</p></div>
+          <div id="servers" role="group" aria-label="Серверы"></div>
+          <div id="server-pages" hidden>
+            <button id="server-prev" title="Предыдущая страница" data-icon="back"></button>
+            <span id="server-count" role="status"></span>
+            <button id="server-next" title="Следующая страница" data-icon="forward"></button>
+          </div>
+        </div>
+        <p id="server-choice" class="note" hidden></p>
+        <p id="vpn-status" role="status"></p>
+        <button id="connect" class="primary">Подключить</button>
+      </section>
+    </div>
+  </main>
+  <div id="notice" role="status" hidden></div>
+  <script>@SCRIPT@</script>
+</body>
+</html>

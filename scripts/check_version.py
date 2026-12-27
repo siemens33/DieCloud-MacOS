@@ -1,5 +1,7 @@
 """Cross-platform, read-only release metadata preflight. Info.plist is authoritative."""
 
+from __future__ import annotations
+
 import argparse
 import plistlib
 import re
@@ -8,7 +10,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADING = "## DieCloud {version} для macOS"
+HEADING = "## DieCloud {version} для macOS и Windows"
 VERSION_PATTERN = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 DOCS = ("README.md", "RELEASE_NOTES.md", "CHANGELOG.md")
 

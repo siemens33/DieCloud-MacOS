@@ -15,3 +15,9 @@ dev/player-test.html
 # Выходные каталоги .NET и тестовых проектов
 [Bb]in/
 [Oo]bj/
+
+node_modules/
+__pycache__/
+
+# Локальный набор установщиков, не исходники Git
+/packages/

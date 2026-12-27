@@ -39,7 +39,7 @@ internal readonly record struct UpdateVersion(int Major, int Minor, int Patch) :
     }
 
     public override string ToString() => FormattableString.Invariant($"{Major}.{Minor}.{Patch}");
-    public string DisplayVersion => Patch == 0 ? FormattableString.Invariant($"{Major}.{Minor}") : ToString();
+    public string DisplayVersion => ToString();
 }
 
 internal enum UpdateArchitecture { Unsupported, X64, Arm64 }
@@ -52,12 +52,20 @@ internal static class UpdateReleasePolicy
 {
     private const string Repository = "siemens33/DieCloud-MacOS";
     public const string ApiUrl = "https://api.github.com/repos/" + Repository + "/releases?per_page=30";
-    private static readonly string[] X64Packages = [
-        "DieCloud-Windows-Setup-win-x64.exe", "DieCloud-Windows-Portable-win-x64.zip"
-    ];
-    private static readonly string[] Arm64Packages = [
-        "DieCloud-Windows-Setup-win-arm64.exe", "DieCloud-Windows-Portable-win-arm64.zip"
-    ];
+    private static string[] PackageNames(UpdateArchitecture architecture, UpdateVersion version)
+    {
+        string? cpu = architecture switch
+        {
+            UpdateArchitecture.X64 => "x64",
+            UpdateArchitecture.Arm64 => "arm64",
+            _ => null
+        };
+        if (cpu == null) return [];
+        return [
+            $"DieCloud-{version}-Setup-{cpu}.exe", $"DieCloud-Windows-Setup-win-{cpu}.exe",
+            $"DieCloud-{version}-windows-{cpu}.zip", $"DieCloud-Windows-Portable-win-{cpu}.zip"
+        ];
+    }
 
     public static UpdateSelection Select(ReadOnlyMemory<byte> json, UpdateVersion current, UpdateArchitecture architecture)
     {
@@ -65,12 +73,6 @@ internal static class UpdateReleasePolicy
         if (response.RootElement.ValueKind != JsonValueKind.Array)
             throw new JsonException("GitHub release response is not an array.");
 
-        var names = architecture switch
-        {
-            UpdateArchitecture.X64 => X64Packages,
-            UpdateArchitecture.Arm64 => Arm64Packages,
-            _ => Array.Empty<string>()
-        };
         UpdatePackage? best = null;
         bool hasNewerStableRelease = false;
 
@@ -86,7 +88,7 @@ internal static class UpdateReleasePolicy
             if (!release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
                 continue;
 
-            foreach (string name in names)
+            foreach (string name in PackageNames(architecture, version))
             {
                 string url = $"https://github.com/{Repository}/releases/download/{tag}/{name}";
                 if (HasAsset(assets, name, url))

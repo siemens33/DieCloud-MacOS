@@ -1,0 +1,11 @@
+{
+  "name": "diecloud-offline-checks",
+  "version": "5.2.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test dc51-commands.test.cjs dc51-equalizer.test.cjs dc51-layout.test.cjs dc52-desk.test.cjs dc52-runtime.test.cjs dc52-shell.test.cjs dc52-player-parity.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

@@ -251,9 +251,37 @@ try
         Check(!Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp").Any(), "orphan temp file");
     });
 
+    Run("protected profile uses only its provider's opaque envelope and round-trips", path =>
+    {
+        var vault = new TestProfileProtection();
+        var state = SettingsState.LoadFromFile(path, vault);
+        state.VpnSubscriptionKey = "private-example"; state.VpnAutoConnect = true;
+        state.SelectedVpnServerUri = "test-endpoint";
+        state.VpnServers.Add(new VPNServer { Name = "synthetic", RawURI = "test-endpoint" });
+        Check(state.Save(), "failed to save protected profile");
+        var disk = File.ReadAllText(path);
+        Check(disk.Contains("ProtectedVpnProfile") && !disk.Contains("private-example")
+            && !disk.Contains("test-endpoint"), "personal source fields written beside protected envelope");
+        var restored = SettingsState.LoadFromFile(path, vault);
+        Check(restored.VpnAutoConnect && restored.VpnSubscriptionKey == "private-example"
+            && restored.SelectedVpnServerUri == "test-endpoint" && restored.VpnServers.Count == 1, "protected round-trip failed");
+        var inaccessible = SettingsState.LoadFromFile(path, new TestProfileProtection());
+        Check(inaccessible.VpnAutoConnect && !inaccessible.Save() && File.ReadAllText(path) == disk,
+            "inaccessible private profile was overwritten or opted out of protection");
+    });
+
     Console.WriteLine($"{passed} Windows settings checks passed.");
 }
 finally
 {
     Directory.Delete(root, recursive: true);
+}
+
+// Test double for the OS provider. Handles are deliberately opaque and never a real credential.
+sealed class TestProfileProtection : IProfileProtection
+{
+    private byte[]? saved;
+    public byte[] Protect(byte[] plaintext) { saved = plaintext.ToArray(); return [0x53]; }
+    public byte[] Unprotect(byte[] token) => saved != null && token is [0x53]
+        ? saved.ToArray() : throw new System.Security.Cryptography.CryptographicException("No test entry");
 }

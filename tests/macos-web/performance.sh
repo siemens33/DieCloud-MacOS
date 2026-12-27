@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Native offscreen performance check; the old engine comes from a verified local release.
+# Native offscreen performance check; compare an identified local baseline to the current source.
 set -euo pipefail
 testdir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$testdir/../.." && pwd)"
-old="${1:?Usage: bash tests/macos-web/performance.sh /path/to/5.0.3-theme-engine.js}"
+old="${1:?Usage: bash tests/macos-web/performance.sh /path/to/baseline-theme-engine.js}"
 export SDKROOT="$(xcrun --show-sdk-path)"
 d="$(mktemp -d "${TMPDIR:-/tmp}/dc51-perf.XXXXXXXX")"
 trap 'rm -rf -- "$d"' EXIT

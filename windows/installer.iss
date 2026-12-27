@@ -28,6 +28,7 @@ AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 DefaultDirName={autopf}\{#MyAppName}
 DisableProgramGroupPage=yes
+MinVersion=10.0.14393
 PrivilegesRequired=lowest
 ArchitecturesAllowed={#AllowedArchitectures}
 Compression=lzma2

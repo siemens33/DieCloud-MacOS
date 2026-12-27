@@ -32,7 +32,7 @@ let repository = UpdateRepository(owner: "siemens33", name: "DieCloud-MacOS")!
 let baseURL = "https://github.com/siemens33/DieCloud-MacOS/releases/download/"
 var count = 0
 
-precondition(UpdateVersion("5.1.0")?.displayVersion == "5.1")
+precondition(UpdateVersion("5.1.0")?.displayVersion == "5.1.0")
 precondition(UpdateVersion("5.0.3")?.displayVersion == "5.0.3")
 count += 2
 
@@ -73,4 +73,16 @@ precondition(UpdateRepository(owner: "team/repo", name: "DieCloud") == nil)
 precondition(UpdateRepository(owner: "owner", name: "..") == nil)
 count += 2
 
+
+let versioned = "DieCloud-5.2.0-macos-universal.dmg"
+let address = baseURL + "v5.2.0/" + versioned
+let payload = Data("""
+[{"tag_name":"v5.2.0","draft":false,"prerelease":false,
+"assets":[{"name":"\(versioned)","browser_download_url":"\(address)","state":"uploaded","size":100}]}]
+""".utf8)
+guard case .available(let package) = try UpdateReleasePolicy.select(from: payload, for: repository, current: UpdateVersion("5.1.0")!) else {
+    fatalError("Versioned macOS DMG was not recognized")
+}
+precondition(package.assetName == versioned && package.url.absoluteString == address)
+count += 1
 print("Swift updater: \(count) checks passed.")

@@ -1,11 +1,19 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DieCloud.Services;
 
 namespace DieCloud.Models;
+
+internal interface IProfileProtection
+{
+    byte[] Protect(byte[] plaintext);
+    byte[] Unprotect(byte[] ciphertext);
+}
 
 public sealed class SettingsState
 {
@@ -78,23 +86,28 @@ public sealed class SettingsState
     private bool _preserveCorruptOnWrite;
     private bool _preserveAmbiguousRouteOnWrite;
     private bool _writesBlocked;
+    private IProfileProtection? _protection;
+    private const string ProtectedKey = "ProtectedVpnProfile";
+    private sealed record PrivateProfile(string VPNConfig, string VpnSubscriptionKey,
+        string SelectedVpnServerUri, List<VPNServer> VpnServers);
 
     private enum ReadResult { Valid, Missing, Invalid, Inaccessible }
     private enum VpnProfile { Current, LegacyDirect, LegacyProtected, RequiresChoice }
 
-    public static SettingsState Load() => LoadFromFile(SettingsFilePath);
+    internal static SettingsState Load(IProfileProtection protection) => LoadFromFile(SettingsFilePath, protection);
 
     // Used by the app and by migration tests with an isolated profile directory.
-    internal static SettingsState LoadFromFile(string path)
+    internal static SettingsState LoadFromFile(string path, IProfileProtection? protection = null)
     {
         lock (FileLock)
         {
-            var primary = Read(path, out var state, out var vpnProfile, out var primaryRouteConflict);
+            var primary = Read(path, protection, out var state, out var vpnProfile, out var primaryRouteConflict);
             var backup = primary == ReadResult.Valid
                 ? ReadResult.Missing
-                : Read(path + ".bak", out state, out vpnProfile, out _);
+                : Read(path + ".bak", protection, out state, out vpnProfile, out _);
 
             state ??= new SettingsState();
+            state._protection = protection;
             state._filePath = Path.GetFullPath(path);
             state._preserveCorruptOnWrite = primary == ReadResult.Invalid;
             state._preserveAmbiguousRouteOnWrite = primaryRouteConflict;
@@ -112,7 +125,7 @@ public sealed class SettingsState
         }
     }
 
-    private static ReadResult Read(string path, out SettingsState? state, out VpnProfile vpnProfile, out bool routeConflict)
+    private static ReadResult Read(string path, IProfileProtection? protection, out SettingsState? state, out VpnProfile vpnProfile, out bool routeConflict)
     {
         state = null;
         vpnProfile = VpnProfile.Current;
@@ -123,6 +136,25 @@ public sealed class SettingsState
             using var json = JsonDocument.Parse(stream);
             if (json.RootElement.ValueKind != JsonValueKind.Object) return ReadResult.Invalid;
             state = json.RootElement.Deserialize<SettingsState>(FileOptions);
+            if (state == null) return ReadResult.Invalid;
+            if (json.RootElement.TryGetProperty(ProtectedKey, out var encrypted))
+            {
+                if (protection == null || encrypted.ValueKind != JsonValueKind.String
+                    || !encrypted.TryGetBytesFromBase64(out var ciphertext))
+                    return ReadResult.Inaccessible;
+                var data = protection.Unprotect(ciphertext);
+                try
+                {
+                    var profile = JsonSerializer.Deserialize<PrivateProfile>(data, FileOptions);
+                    if (profile == null) return ReadResult.Inaccessible;
+                    state.VPNConfig = profile.VPNConfig;
+                    state.VpnSubscriptionKey = profile.VpnSubscriptionKey;
+                    state.SelectedVpnServerUri = profile.SelectedVpnServerUri;
+                    state.VpnServers = profile.VpnServers;
+                    state.AdditionalSettings?.Remove(ProtectedKey);
+                }
+                finally { CryptographicOperations.ZeroMemory(data); }
+            }
             var unsafeRoutes = FindAmbiguousServerUris(json.RootElement);
             // Do not offer a server whose persisted endpoint depended on duplicate-key ordering.
             state?.VpnServers?.RemoveAll(s => s != null && unsafeRoutes.Contains(s.RawURI ?? ""));
@@ -133,7 +165,7 @@ public sealed class SettingsState
         catch (FileNotFoundException) { return ReadResult.Missing; }
         catch (DirectoryNotFoundException) { return ReadResult.Missing; }
         catch (JsonException) { return ReadResult.Invalid; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or CryptographicException)
         {
             // The profile can contain private endpoint data. Never log payloads or keys.
             System.Diagnostics.Debug.WriteLine($"Cannot read settings ({ex.GetType().Name}).");
@@ -282,11 +314,33 @@ public sealed class SettingsState
         SelectedVpnServerUri ??= "";
     }
 
-    public void Save()
+    private void WriteProfile(Stream stream)
+    {
+        if (_protection == null || (VpnServers.Count == 0 && VPNConfig.Length == 0
+            && VpnSubscriptionKey.Length == 0 && SelectedVpnServerUri.Length == 0))
+        {
+            JsonSerializer.Serialize(stream, this, FileOptions);
+            return;
+        }
+
+        // Do the conversion in memory. A failed encryption cannot write an unprotected temporary file.
+        var disk = JsonSerializer.SerializeToNode(this, FileOptions)!.AsObject();
+        disk.Remove(nameof(VPNConfig));
+        disk.Remove(nameof(VpnSubscriptionKey));
+        disk.Remove(nameof(SelectedVpnServerUri));
+        disk.Remove(nameof(VpnServers));
+        var data = JsonSerializer.SerializeToUtf8Bytes(
+            new PrivateProfile(VPNConfig, VpnSubscriptionKey, SelectedVpnServerUri, VpnServers));
+        try { disk[ProtectedKey] = Convert.ToBase64String(_protection.Protect(data)); }
+        finally { CryptographicOperations.ZeroMemory(data); }
+        JsonSerializer.Serialize(stream, disk, FileOptions);
+    }
+
+    public bool Save()
     {
         lock (FileLock)
         {
-            if (_writesBlocked) return;
+            if (_writesBlocked) return false;
             string? temporary = null;
             try
             {
@@ -295,7 +349,7 @@ public sealed class SettingsState
                 temporary = Path.Combine(directory, ".settings-" + Guid.NewGuid().ToString("N") + ".tmp");
                 using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    JsonSerializer.Serialize(stream, this, FileOptions);
+                    WriteProfile(stream);
                     stream.Flush(flushToDisk: true);
                 }
                 if (File.Exists(_filePath))
@@ -316,10 +370,12 @@ public sealed class SettingsState
                 _preserveCorruptOnWrite = false;
                 _preserveAmbiguousRouteOnWrite = false;
                 temporary = null;
+                return true;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or JsonException or ArgumentException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or JsonException or ArgumentException or CryptographicException)
             {
                 System.Diagnostics.Debug.WriteLine($"Cannot save settings ({ex.GetType().Name}).");
+                return false;
             }
             finally
             {
@@ -333,7 +389,7 @@ public sealed class SettingsState
         }
     }
 
-    public void ResetDesign()
+    public bool ResetDesign()
     {
         ModernDesign = true;
         Theme = true;
@@ -341,10 +397,20 @@ public sealed class SettingsState
         RoundedCards = true;
         ArtworkHover = true;
         Accent = "mono";
-        Save();
+        return Save();
     }
 
-    public string ToBridgeJson()
+    public string ToBridgeJson() => JsonSerializer.Serialize(BridgeSettings());
+
+    internal Dictionary<string, object?> ShellSettings()
+    {
+        var settings = BridgeSettings();
+        var id = EffectiveDiscordClientID;
+        settings["discordClientID"] = id == DefaultDiscordClientID ? "" : id;
+        return settings;
+    }
+
+    private Dictionary<string, object?> BridgeSettings()
     {
         var accent = NormalizeAccent(Accent);
         var dict = new Dictionary<string, object?>
@@ -366,6 +432,6 @@ public sealed class SettingsState
             ["equalizerBands"] = EqualizerBands,
             ["equalizerNormalization"] = EqualizerNormalization
         };
-        return JsonSerializer.Serialize(dict);
+        return dict;
     }
 }

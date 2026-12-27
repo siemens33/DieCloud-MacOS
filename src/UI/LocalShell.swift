@@ -1,0 +1,125 @@
+import AppKit
+import WebKit
+
+/// Local UI never shares a data store, origin, script handler or navigation
+/// delegate with SoundCloud. Only the embedded HTML may speak to this bridge.
+@MainActor
+final class LocalShell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+    enum Role {
+        case toolbar, panel
+
+        var actions: Set<String> {
+            switch self {
+            case .toolbar:
+                return ["back", "forward", "home", "reload", "commands", "toggleAdBlock",
+                        "settings", "vpn", "drag", "maximize"]
+            case .panel:
+                return ["close", "set", "resetDesign", "updates", "welcomeDone", "retry", "bypass",
+                        "vpn", "vpnImport", "vpnConnect", "vpnDisconnect", "vpnPing"]
+            }
+        }
+    }
+
+    private static let resource: String? = {
+        guard let url = Bundle.main.url(forResource: "shell", withExtension: "html") else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }()
+
+    let view: WKWebView
+    let role: Role
+    var onAction: ((String, [String: Any]) -> Void)?
+    var onFailure: (() -> Void)?
+    var onReady: (() -> Void)?
+    private(set) var ready = false
+    private var allowInitialLoad = false
+    private var lastCrash = Date.distantPast
+    private var didReportFailure = false
+
+    init(_ role: Role) {
+        self.role = role
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        config.preferences.isElementFullscreenEnabled = false
+        view = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        config.userContentController.add(WeakScriptMessageHandler(target: self), name: "diecloud")
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.underPageBackgroundColor = NativeTheme.canvas
+        view.setAccessibilityLabel(role == .toolbar ? "Панель DieCloud" : "Настройки DieCloud")
+        view.identifier = NSUserInterfaceItemIdentifier(role == .toolbar ? "toolbar" : "panel")
+    }
+
+    func load() {
+        guard let html = Self.resource, !html.isEmpty else { fail(); return }
+        ready = false
+        allowInitialLoad = true
+        view.loadHTMLString(html, baseURL: nil)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let local = allowInitialLoad && action.targetFrame?.isMainFrame == true &&
+                    action.navigationType == .other && action.request.url?.absoluteString == "about:blank"
+        if local { allowInitialLoad = false }
+        decisionHandler(local ? .allow : .cancel)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard Date().timeIntervalSince(lastCrash) > 30 else { fail(); return }
+        lastCrash = Date()
+        load()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { fail() }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail() }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "diecloud", message.webView === view, message.frameInfo.isMainFrame,
+              view.url?.absoluteString == "about:blank",
+              let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
+        if action == "ready" {
+            guard !ready else { return }
+            ready = true
+            onReady?()
+            return
+        }
+        guard ready, role.actions.contains(action) else { return }
+        onAction?(action, body)
+    }
+
+    func render(_ state: [String: Any], tab: String? = nil, focus: Bool = false) {
+        evaluate("""
+            window.DieCloud.render(state);
+            if (tab) window.DieCloud.open(tab);
+            if (focus) window.DieCloud.focus();
+            """, ["state": state, "tab": tab ?? "", "focus": focus])
+    }
+
+    func focus() { evaluate("window.DieCloud.focus()") }
+
+    func notify(_ message: String, error: Bool = false) {
+        evaluate("window.DieCloud.notify(text, kind)", ["text": message, "kind": error ? "error" : ""])
+    }
+
+    private func evaluate(_ source: String, _ arguments: [String: Any] = [:]) {
+        guard ready else { return }
+        view.callAsyncJavaScript(source, arguments: arguments, in: nil, in: .page) { [weak self] result in
+            if case .failure(let error) = result, (error as NSError).code != WKError.webContentProcessTerminated.rawValue {
+                NSLog("DieCloud local UI error: %@", error.localizedDescription)
+                self?.fail()
+            }
+        }
+    }
+
+    private func fail() {
+        guard !didReportFailure else { return }
+        didReportFailure = true
+        onFailure?()
+    }
+}

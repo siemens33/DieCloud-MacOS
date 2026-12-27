@@ -15,20 +15,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: dev/package-lock.json
+      - name: Verify generated shared shell and player
+        run: python3 scripts/build_shell.py --check
+      - name: Test shared player and interface offline
+        working-directory: dev
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium webkit
+          npm test
       - name: Check release metadata, tooling and theme syntax
         env:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           python3 scripts/check_version.py
-          python3 -m unittest discover -s scripts -p test_release_tools.py
+          python3 -m unittest discover -s scripts -p 'test_*.py'
           node --check resources/theme-engine.js
 
   macos:
     needs: preflight
     runs-on: macos-26
     timeout-minutes: 35
-    env:
-      DIECLOUD_REQUIRE_APPKIT_GLASS: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,22 +52,32 @@ jobs:
         run: |
           swiftc src/Services/DiscordPresenceLinks.swift tests/discord-presence/main.swift -o "$RUNNER_TEMP/diecloud-discord-tests"
           "$RUNNER_TEMP/diecloud-discord-tests"
-      - name: Test compiler selection and old-SDK fallback
-        run: bash scripts/test_macos_build_sdk.sh
+      - name: Test compiler selection and installer entry point
+        run: |
+          bash scripts/test_macos_build_sdk.sh
+          bash scripts/test_package_dmg.sh
+      - name: Test the actual native WebKit and window integration offline
+        run: |
+          bash tests/macos-web/run.sh
+          bash tests/macos-ui/run.sh
       - name: Build and inspect universal app and DMG
+        id: macos_package
         run: |
           zsh -n build.sh
           zsh -n package-dmg.sh
-          ./package-dmg.sh
+          /bin/zsh package-dmg.sh
           plutil -lint build/DieCloud.app/Contents/Info.plist
           lipo build/DieCloud.app/Contents/MacOS/DieCloud -verify_arch arm64
           lipo build/DieCloud.app/Contents/MacOS/DieCloud -verify_arch x86_64
           codesign --verify --deep --strict build/DieCloud.app
-          hdiutil verify build/DieCloud-macos-universal.dmg
+          version="$(python3 scripts/check_version.py)"
+          dmg="build/DieCloud-$version-macos-universal.dmg"
+          hdiutil verify "$dmg"
+          echo "dmg=$dmg" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: diecloud-macos
-          path: build/DieCloud-macos-universal.dmg
+          path: ${{ steps.macos_package.outputs.dmg }}
           if-no-files-found: error
 
   windows:
@@ -73,7 +94,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
       - name: Test Windows updater and settings offline
         if: matrix.runtime == 'win-x64'
         shell: pwsh

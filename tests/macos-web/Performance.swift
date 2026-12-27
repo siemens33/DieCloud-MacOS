@@ -95,7 +95,7 @@ struct BenchError: Error, CustomStringConvertible {
               for i in round%2==0 ? [0,1] : [1,0] {
                 let run=ViewRun(fixture,script:engine[i])
                 var r=try await run.run()
-                r["release"]=i==0 ? "5.0.3" : "5.1"
+                r["variant"]=i==0 ? "baseline" : "candidate"
                 r["round"]=round
                 let bytes=try JSONSerialization.data(withJSONObject:r,options:.sortedKeys)
                 print(String(decoding:bytes,as:UTF8.self))

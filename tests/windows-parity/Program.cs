@@ -6,7 +6,7 @@ void Check(bool value, string message)
     if (!value) throw new InvalidOperationException(message);
 }
 void Held(StartupHarness app) => Check(app.OpenCount == 0 && app.UpdaterCount == 0 && app.Xray.DirectCount == 0 && app.HoldCount >= 1 && !app.ToolbarReportsConnected, "expected fail-closed");
-void Protected(StartupHarness app) => Check(app.OpenCount == 1 && app.Xray.DirectCount == 0 && app.IsUsingProxy && app.DirectListenerFlag && app.ToolbarReportsConnected, "expected protected startup");
+void Protected(StartupHarness app) => Check(app.OpenCount == 1 && app.Xray.DirectCount == 0 && app.IsUsingProxy && app.ToolbarReportsConnected, "expected protected startup");
 
 var app = new StartupHarness(autoConnect:true, savedServer:false);
 await app.Follow();
@@ -139,3 +139,51 @@ state.Accent = "blue";
 using (var payload = JsonDocument.Parse(state.ToBridgeJson()))
     Check(payload.RootElement.GetProperty("accentHex").ValueKind == JsonValueKind.Null && payload.RootElement.GetProperty("accent").GetString() == "blue", "stale system color overrode manual accent");
 Console.WriteLine("PASS switching to a manual accent clears prior system HEX");
+
+
+app = new StartupHarness(autoConnect:true);
+app.Xray.StartSucceeds = true;
+await app.Follow();
+app.DropSecureRoute();
+app.Xray.StartSucceeds = false;
+await app.Retry();
+Check(app.OpenCount == 1 && app.Xray.DirectCount == 0 && app.HoldCount == 1, "failed retry fell back to direct");
+app.Xray.StartSucceeds = true;
+await app.Retry();
+Check(app.OpenCount == 2 && app.Xray.DirectCount == 0 && app.ToolbarReportsConnected, "recovery did not reopen securely");
+Console.WriteLine("PASS proxy exit and ordinary retry cannot silently reopen a direct route");
+app.DropSecureRoute();
+await app.Retry(bypass:true);
+Check(app.OpenCount == 3 && app.Xray.DirectCount == 1 && !app.ToolbarReportsConnected && app.AutoConnectSaved,
+    "one-time explicit bypass did not restore the loopback route or changed autoconnect");
+Console.WriteLine("PASS explicit bypass restores playback without clearing the saved protection choice");
+
+var shell = new ShellState { Welcome = true };
+Check(!shell.ShowPanel(true) && shell.HidePlayer && shell.Body == "welcome", "initial view should precede settings");
+shell.Welcome = false;
+shell.ShowError("hold", true);
+Check(shell.ShowPanel(true) && shell.Body == "vpn" && shell.HidePlayer && shell.CanBypass, "settings discarded startup hold");
+shell.ClosePanel();
+Check(shell.Body == "error" && shell.HidePlayer && shell.CanBypass, "close discarded held route");
+shell.ClearError();
+Check(!shell.HidePlayer && shell.Body == null && !shell.CanBypass, "clear did not restore player");
+Console.WriteLine("PASS local shell welcome, VPN panel, held error and player transitions");
+
+Check(ShellCommand.Parse("""{"action":"settings"}""", toolbar:true) != null &&
+      ShellCommand.Parse("""{"action":"settings"}""", toolbar:false) == null &&
+      ShellCommand.Parse("""{"action":"set","key":"theme","value":false}""", toolbar:true) == null &&
+      ShellCommand.Parse("""{"action":"vpnConnect","index":-1}""", toolbar:false) == null &&
+      ShellCommand.Parse("""{"action":"updates","extra":0}""", toolbar:false) == null, "unexpected shell command");
+var valid = ShellCommand.Parse("""{"action":"set","key":"theme","value":false}""", toolbar:false);
+Check(valid?.TryApply(state) == true && !state.Theme, "valid preference rejected");
+var invalid = ShellCommand.Parse("""{"action":"set","key":"equalizerBands","value":[13,0,0,0,0,0,0,0,0,0]}""", toolbar:false);
+Check(invalid?.TryApply(state) == false && state.EqualizerBands[0] == 0, "gain applied outside supported limits");
+Console.WriteLine("PASS shared shell scope, command shape and preference range contracts");
+
+state.VpnServers = [new VPNServer { Name="qa.invalid private", Scheme="vless", Host="qa.invalid", RawURI="example-private-marker" }];
+state.SelectedVpnServerUri = "example-private-marker";
+state.VpnSubscriptionKey = "another-private-marker";
+var snapshot = JsonSerializer.Serialize(ShellState.VpnSnapshot(state, true, false, "ok", true));
+Check(!snapshot.Contains("private", StringComparison.Ordinal) && !snapshot.Contains("qa.invalid") &&
+    snapshot.Contains("vless") && snapshot.Contains("\"selected\":0"), "endpoint escaped the display projection");
+Console.WriteLine("PASS isolated UI receives server display values without endpoint credentials");

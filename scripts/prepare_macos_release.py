@@ -1,5 +1,7 @@
 """Optionally sign a verified local DieCloud build. This script never uploads it."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -17,7 +19,7 @@ sys.dont_write_bytecode = True
 from check_version import ROOT, version_at
 
 BUNDLE_ID = "local.diecloude.native"
-DMG_NAME = "DieCloud-macos-universal.dmg"
+DMG_NAME = f"DieCloud-{version_at(ROOT)}-macos-universal.dmg"
 TOOLS = {
     "codesign": "/usr/bin/codesign",
     "ditto": "/usr/bin/ditto",
@@ -28,6 +30,8 @@ HELPERS = ("arm64", "x86_64")
 SOURCE_FILES = {
     "Contents/Info.plist": "Info.plist",
     "Contents/Resources/theme-engine.js": "resources/theme-engine.js",
+    "Contents/Resources/shell.html": "resources/shell.html",
+    "Contents/Resources/Onest-OFL.txt": "ui/fonts/OFL.txt",
     "Contents/Resources/adblock-rules.json": "resources/adblock-rules.json",
     "Contents/Resources/RELEASE_NOTES.md": "RELEASE_NOTES.md",
     "Contents/Resources/THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
@@ -35,7 +39,7 @@ SOURCE_FILES = {
 BUNDLE_FILES = {
     *SOURCE_FILES,
     "Contents/MacOS/DieCloud",
-    "Contents/Resources/DieCloude.icns",
+    "Contents/Resources/DieCloud.icns",
     "Contents/_CodeSignature/CodeResources",
     *(f"Contents/Resources/xray-{arch}" for arch in HELPERS),
     *(f"Contents/Resources/Xray-LICENSE-{arch}.txt" for arch in HELPERS),
@@ -115,7 +119,7 @@ def sign_candidate(root: Path, tag: str, identity: str, run: Runner = apple_tool
         volume = work / "volume"
         volume.mkdir()
         app = volume / "DieCloud.app"
-        run("Copy the reviewed app", "ditto", str(source), str(app))
+        run("Copy the reviewed app", "ditto", "--noextattr", "--norsrc", str(source), str(app))
         validate_input(root, app)
         run("Verify the copied test build", "codesign", "--verify", "--deep", "--strict", str(app))
 

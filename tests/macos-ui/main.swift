@@ -1,364 +1,199 @@
 import AppKit
-import Foundation
+import WebKit
+import CryptoKit
 
-// Only the transformed test copy of SettingsState refers to this store.
-enum HarnessPreferences {
-    static let name = ProcessInfo.processInfo.environment["DIECLOUD_UI_TEST_DOMAIN"] ?? ""
-    static let embeddedID = Bundle.main.bundleIdentifier ?? ""
-    static var valid: Bool { embeddedID.hasPrefix("org.diecloud.testing.panel.") && name == embeddedID + ".preferences" }
-    static let fixture: Foundation.UserDefaults = {
-        precondition(valid)
-        guard let defaults = Foundation.UserDefaults(suiteName: name) else {
-            fatalError("Could not create the test preferences suite")
-        }
-        return defaults
-    }()
-}
-
-struct Failed: Error, CustomStringConvertible {
+// Compiled with the actual application sources, not a second UI implementation.
+// WKWebView is restricted to the bundled fixture by DIECLOUD_UI_SMOKE.
+private struct Failure: Error, CustomStringConvertible {
     let description: String
+    init(_ message: String) { description = message }
 }
-func expect(_ condition: @autoclosure () -> Bool, _ message: @autoclosure () -> String) throws {
-    if !condition() { throw Failed(description: message()) }
+@MainActor private func require(_ value: Bool, _ why: String) throws {
+    if !value { throw Failure(why) }
 }
-func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) <= 1 }
-
-@MainActor final class Probe: NSObject {
-    let settings: SettingsState
-    weak var window: NSWindow?
-    var onClose: (() -> Void)?
-    var blockedServiceActions = 0
-
-    init(settings: SettingsState, window: NSWindow) {
-        self.settings = settings
-        self.window = window
+@MainActor private func eventually(_ name: String, _ f: () async throws -> Bool) async throws {
+    let deadline = ProcessInfo.processInfo.systemUptime + 10
+    var last: Error?
+    while ProcessInfo.processInfo.systemUptime < deadline {
+        do { if try await f() { return } } catch { last = error }
+        try await Task.sleep(nanoseconds: 50_000_000)
     }
-    @objc func selectAppearance(_ popup: NSPopUpButton) {
-        let choices = SettingsState.Appearance.allCases
-        guard choices.indices.contains(popup.indexOfSelectedItem) else { return }
-        settings.setAppearance(choices[popup.indexOfSelectedItem])
-        window?.appearance = settings.appearance.nativeValue
+    throw Failure("Timeout: " + name + (last.map { " (\($0))" } ?? ""))
+}
+@MainActor private func mainWindow() -> NSWindow? {
+    NSApp.windows.first { $0.contentView is WindowSurface }
+}
+@MainActor private func web(_ window: NSWindow, _ id: String) throws -> WKWebView {
+    guard let view = window.contentView?.subviews.first(where: { $0.identifier?.rawValue == id }) as? WKWebView
+    else { throw Failure("Missing native \(id) WKWebView") }
+    return view
+}
+@MainActor private func action(_ view: WKWebView, _ js: String) async throws {
+    _ = try await view.evaluateJavaScript("(() => { \(js); return true })()")
+}
+@MainActor private func waitDOM(_ view: WKWebView, _ name: String, _ predicate: String) async throws {
+    try await eventually(name) {
+        try await view.evaluateJavaScript("!!(\(predicate))") as? Bool == true
     }
-    @objc func selectAccent(_ sender: NSSegmentedControl) {
-        let values = ["mono", "amber", "blue", "system"]
-        guard values.indices.contains(sender.selectedSegment) else { return }
-        settings.setAccent(values[sender.selectedSegment])
+}
+/// Render only this test's local WKWebView, never screen pixels or other apps.
+@MainActor private func capture(_ view: WKWebView, _ name: String) async throws {
+    guard let path=ProcessInfo.processInfo.environment["DIECLOUD_UI_SNAPSHOTS"], !path.isEmpty else { return }
+    let dir = URL(fileURLWithPath:path, isDirectory:true)
+    try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+    try await waitDOM(view, "local fonts ready", "document.fonts.status==='loaded'")
+    // The test window is deliberately offscreen; WebKit may pause its entrance
+    // animation. Settle finite UI transitions just for evidence capture.
+    try await action(view, "document.getAnimations().forEach(a => { if (Number.isFinite(a.effect?.getTiming().iterations)) { try { a.finish() } catch (_) {} } })")
+    let options = WKSnapshotConfiguration()
+    options.snapshotWidth = NSNumber(value: Double(view.bounds.width))
+    let image = try await view.takeSnapshot(configuration: options)
+    guard let tiff=image.tiffRepresentation, let rep=NSBitmapImageRep(data:tiff),
+          let png=rep.representation(using:.png,properties:[:]) else { throw Failure("Could not encode local test view") }
+    try png.write(to: dir.appendingPathComponent(name+".png"))
+}
+@MainActor private func legacyProfile() throws {
+    let name = "org.diecloud.testing.legacy." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName:name) else { throw Failure("No isolated suite") }
+    defer { defaults.removePersistentDomain(forName:name) }
+    defaults.set(true,forKey:"DieCloudeWelcomeV50Shown")
+    defaults.set("blue",forKey:"DieCloudeAccentTheme")
+    defaults.set("dark",forKey:"DieCloudeAppearance")
+    defaults.set(false,forKey:"DieCloudeDynamicThemeEnabled")
+    defaults.set(0.35,forKey:"DieCloudePlayerVolume")
+    defaults.set([2,1,1,0,0,0,0,0,0,-1],forKey:"equalizerBands")
+    let model=SettingsState(defaults:defaults)
+    try require(DefaultsKey.hasSeenWelcome(defaults) && model.accent == "blue" && model.appearance == .dark &&
+                !model.value(for:"theme") && abs(model.volume-0.35)<0.001 && model.equalizerBands[0]==2,
+                "Pre-5.2 preferences were lost")
+    // In-memory round trip only: do not open the user's Keychain or installed VPN data.
+    let server = VPNServer(name:"Local",scheme:"socks",host:"127.0.0.1",port:18080,rawURI:"socks://127.0.0.1:18080")
+    let profile = VPNProfile(key:"local-test-only",servers:[server],selectedURI:server.rawURI)
+    let randomKey=SymmetricKey(size:.bits256)
+    let encoded = try VPNProfileStore.encode(profile,key:randomKey)
+    let restored = try VPNProfileStore.decode(encoded,key:randomKey)
+    try require(restored.key==profile.key && restored.servers==profile.servers && restored.selectedIndex==0,"VPN profile round-trip")
+    print("PASS isolated 5.0.x settings/welcome migration and synthetic VPN profile encode/decode (no real Keychain access)")
+}
+@MainActor private func exercise(started: TimeInterval) async throws {
+    try legacyProfile()
+    try await eventually("real NSWindow") { mainWindow() != nil }
+    guard let window = mainWindow() else { throw Failure("No window") }
+    // Real NSWindow and web content; don't occupy the user's desktop.
+    window.orderOut(nil)
+    let toolbar = try web(window, "toolbar"), panel = try web(window, "panel")
+    let player = try web(window, "player")
+    try require([toolbar,panel,player].allSatisfy { !$0.configuration.websiteDataStore.isPersistent },
+                "Smoke would access a persistent WebKit data store")
+    try await waitDOM(panel, "welcome", "document.getElementById('welcome')?.hidden === false")
+    try await waitDOM(toolbar, "real toolbar", "document.getElementById('toolbar')?.hidden === false")
+    if ProcessInfo.processInfo.environment["DIECLOUD_UI_SNAPSHOTS"] != nil {
+        window.setContentSize(NSSize(width:1100,height:732))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await waitDOM(panel,"1100-point welcome view","window.innerWidth === 1100")
+        try await capture(panel,"native-welcome")
     }
-    @objc func toggle(_ sender: NSSwitch) {
-        guard let key = settings.jsKey(of: sender) else { return }
-        settings.setValue(sender.state == .on, for: key)
-    }
-    @objc func equalizer(_ sender: NSControl) {
-        if let toggle = sender as? NSSwitch {
-            if toggle.tag == -1 { settings.setEqualizer(enabled: toggle.state == .on) }
-            if toggle.tag == -2 { settings.setEqualizer(normalization: toggle.state == .on) }
-        } else if let popup = sender as? NSPopUpButton, SettingsState.equalizerPresetKeys.indices.contains(popup.indexOfSelectedItem) {
-            settings.setEqualizer(bands: SettingsState.equalizerPresets[SettingsState.equalizerPresetKeys[popup.indexOfSelectedItem]])
-        } else if let slider = sender as? NSSlider {
-            var bands = settings.equalizerBands
-            guard bands.indices.contains(slider.tag) else { return }
-            bands[slider.tag] = slider.doubleValue
-            settings.setEqualizer(bands: bands)
+    try require(try await panel.evaluateJavaScript("document.querySelector('#welcome .version').textContent") as? String == AppConfig.version,
+                "Welcome version mismatch")
+    try require(player.url == nil && toolbar.url?.absoluteString == "about:blank" &&
+                panel.url?.absoluteString == "about:blank", "Protected startup opened a remote route")
+    print(String(format: "INFO launch to rendered native shell: %.0f ms (one isolated run)", (ProcessInfo.processInfo.systemUptime-started)*1000))
+    print("PASS first launch: actual AppKit window, production local toolbar/welcome, isolated WebKit stores")
+    try await action(panel, "document.querySelector('[data-action=welcomeDone]').click()")
+    try await waitDOM(panel, "protected error with explicit bypass",
+                      "!document.getElementById('error').hidden && !document.querySelector('[data-action=bypass]').hidden")
+    try require(DefaultsKey.hasSeenWelcome(Profile.defaults) && player.url == nil, "Welcome or protected startup did not persist")
+    try await action(panel, "document.querySelector('[data-action=bypass]').click()")
+    try await waitDOM(player, "file-only player after bypass", "typeof window.__diecloude?.openCommands === 'function'")
+    try require(player.url?.standardizedFileURL == AppConfig.homeURL.standardizedFileURL && panel.isHidden,
+                "Bypass did not open only the fixture")
+    print("PASS unavailable saved VPN shows an error; playback withheld until explicit direct choice (fixture only)")
+    try await action(toolbar, "document.querySelector('[data-action=settings]').click()")
+    try await waitDOM(panel, "settings", "!document.getElementById('panel').hidden")
+    let sizes = [NSSize(width: 760,height: 500), NSSize(width: 1120,height: 720)]
+    for s in sizes {
+        window.setContentSize(s)
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await eventually("nonoverlapping player and panel at \(s.width)") {
+            let width = window.contentView!.bounds.width
+            let wanted = MainWindowGeometry.settingsPanelWidth(for: width)
+            return abs(panel.frame.width-wanted)<2 && abs(player.frame.maxX-panel.frame.minX)<2 &&
+                abs(panel.frame.maxX-width)<2 && abs(toolbar.frame.height-52)<2
         }
-        settings.syncEqualizerControls()
+        try await waitDOM(panel,"no horizontal settings overflow at \(s.width)",
+                          "document.documentElement.scrollWidth <= window.innerWidth + 1")
     }
-    @objc func editDiscordID(_ sender: NSTextField) { settings.customDiscordClientID = sender.stringValue }
-    @objc func resetDesign(_ sender: NSButton) {
-        settings.resetDesign()
-        window?.appearance = settings.appearance.nativeValue
+    try await action(panel,"document.querySelector('[data-value=dark]').click()")
+    try await eventually("appearance persisted") { SettingsState().appearance == .dark }
+    try require(window.appearance?.name == .darkAqua, "AppKit appearance not updated")
+    try await action(panel,"document.querySelector('[data-value=blue]').click()")
+    try await eventually("accent persisted") { SettingsState().accent == "blue" }
+    try await action(panel,"document.getElementById('tab-sound').click(); document.getElementById('switch-equalizerEnabled').click()")
+    try await eventually("equalizer toggle persisted") { SettingsState().value(for: "equalizerEnabled") }
+    try require(try await panel.evaluateJavaScript("document.querySelectorAll('#bands input[type=range]').length") as? Int == 10,
+                "Expected ten band controls")
+    try await action(panel,"document.querySelectorAll('#presets button')[1].click()")
+    try await eventually("preset persisted and typed") { SettingsState().equalizerBands == [6,5,4,3,1,0,0,0,1,2] }
+    try await capture(panel,"native-settings-sound")
+    try await action(panel,"document.getElementById('tab-services').click(); document.getElementById('switch-focus').click()")
+    try await eventually("focus persisted") { SettingsState().value(for: "focus") }
+    try await waitDOM(player, "live settings reached player", "window.__diecloude.settings.focus === true && window.__diecloude.settings.accent === 'blue'")
+    try await action(panel,"document.getElementById('tab-appearance').click(); document.querySelector('[data-action=resetDesign]').click()")
+    try await eventually("design reset preserved playback") {
+        let saved = SettingsState()
+        return saved.appearance == .system && saved.accent == "mono" && saved.value(for:"equalizerEnabled") &&
+            saved.value(for:"focus") && saved.equalizerBands[0] == 6
     }
-    // Never link the app delegate (or load WebKit, Discord, VPN, updates or a real profile).
-    @objc func doNotCallExternalService(_ sender: NSButton) { blockedServiceActions += 1 }
-    @objc func closePanel(_ sender: NSButton) { onClose?() }
+    print("PASS resize at two native sizes, theme/accent, 10 bands, preset, focus, live JS sync and selective reset")
+    try await action(toolbar, "document.querySelector('[data-action=vpn]').click()")
+    try await waitDOM(panel, "empty VPN tab", "!document.getElementById('vpn').hidden && !document.getElementById('no-servers').hidden")
+    try await action(panel, """
+        const key = document.getElementById('key');
+        key.value='socks://fixture-only:local-password@127.0.0.1:19090#Local%20fixture';
+        key.dispatchEvent(new Event('input'));
+        document.querySelector('[data-action=vpnImport]').click();
+        """)
+    try await waitDOM(panel,"imported synthetic local server without connecting",
+                      "document.getElementById('servers').textContent.includes('Local fixture') && document.getElementById('key').value === ''")
+    try require(try await panel.evaluateJavaScript("!document.body.innerText.includes('local-password')") as? Bool == true,
+                "Import exposed a raw credential in shell")
+    try require(!SettingsState().engineValues.keys.contains("discordClientID"), "Private settings reached remote-page payload")
+    try await action(panel, "document.querySelector('[data-action=close]').click()")
+    try await eventually("panel closes and player expands") {
+        panel.isHidden && abs(player.frame.width - window.contentView!.bounds.width)<2
+    }
+    try await action(toolbar,"document.querySelector('[data-action=commands]').click()")
+    try await waitDOM(player, "toolbar command opens real player desk", "document.getElementById('dc-player-commands')?.open")
+    try await capture(player,"native-player-desk")
+    try await action(player, "window.__diecloude.closeCommands()")
+    try require(try await player.evaluateJavaScript("typeof window.webkit?.messageHandlers?.diecloud === 'undefined'") as? Bool == true,
+                "Local shell handler leaked into player")
+    try require(try await toolbar.evaluateJavaScript("typeof window.webkit?.messageHandlers?.diecloudeBridge === 'undefined'") as? Bool == true,
+                "Player handler leaked into local UI")
+    print("PASS VPN presentation, close/expand, shared player desk and isolation of native message handlers")
+    print("PASS macOS AppKit/WKWebView acceptance; isolated preferences, local fixture, no live playback or physical media keys")
 }
-
-@MainActor final class Stage {
-    let window: NSWindow
-    let root: NSView
-    let toolbar: NSView
-    let inertWebColumn: NSView
-    let output: SettingsSidePanelBuilder.Output
-    let probe: Probe
-    let toWindow: NSLayoutConstraint
-    let toPanel: NSLayoutConstraint
-    let viewportWidth: NSLayoutConstraint
-    let viewportHeight: NSLayoutConstraint
-
-    init(_ settings: SettingsState, size: NSSize) {
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let host = NSView(frame: NSRect(origin: .zero, size: size))
-        window.contentView = host
-        window.setContentSize(size)
-        let root = NSView()
-        root.translatesAutoresizingMaskIntoConstraints = false
-        host.addSubview(root)
-        // Explicit fixture size: the test must exercise the requested viewport even if
-        // the window's own soft frame size would otherwise expand to satisfy panel preferences.
-        let viewportWidth = root.widthAnchor.constraint(equalToConstant: size.width)
-        let viewportHeight = root.heightAnchor.constraint(equalToConstant: size.height)
-        NSLayoutConstraint.activate([root.leadingAnchor.constraint(equalTo: host.leadingAnchor),
-                                     root.bottomAnchor.constraint(equalTo: host.bottomAnchor),
-                                     viewportWidth, viewportHeight])
-        let bar = NSView()
-        let content = NSView()
-        for child in [bar, content] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(child)
-        }
-        let probe = Probe(settings: settings, window: window)
-        let output = SettingsSidePanelBuilder.build(in: root, below: bar, settings: settings, target: probe,
-            toggleAction: #selector(Probe.toggle(_:)), accentAction: #selector(Probe.selectAccent(_:)),
-            appearanceAction: #selector(Probe.selectAppearance(_:)), equalizerAction: #selector(Probe.equalizer(_:)),
-            discordIdAction: #selector(Probe.editDiscordID(_:)),
-            openVPNAction: #selector(Probe.doNotCallExternalService(_:)), resetAction: #selector(Probe.resetDesign(_:)),
-            checkUpdatesAction: #selector(Probe.doNotCallExternalService(_:)), closeAction: #selector(Probe.closePanel(_:)))
-        // Mirror the AppDelegate's two trailing constraints, with a plain view instead of the real website.
-        let toWindow = content.trailingAnchor.constraint(equalTo: root.trailingAnchor)
-        let toPanel = content.trailingAnchor.constraint(equalTo: output.panel.leadingAnchor)
-        NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: root.topAnchor),
-            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 44),
-            content.topAnchor.constraint(equalTo: bar.bottomAnchor),
-            content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            content.bottomAnchor.constraint(equalTo: root.bottomAnchor), toWindow
-        ])
-        self.window = window
-        self.root = root
-        self.toolbar = bar
-        self.inertWebColumn = content
-        self.probe = probe
-        self.output = output
-        self.toWindow = toWindow
-        self.toPanel = toPanel
-        self.viewportWidth = viewportWidth
-        self.viewportHeight = viewportHeight
-        probe.onClose = { [weak self] in self?.showSettings(false) }
-        root.layoutSubtreeIfNeeded()
-    }
-
-    func setViewport(_ size: NSSize) {
-        viewportWidth.constant = size.width
-        viewportHeight.constant = size.height
-        // This isolated window has no AppDelegate. Apply the same width update
-        // as the product's windowWillResize/windowDidResize before checking the layout.
-        output.panelWidthConstraint.constant = MainWindowGeometry.settingsPanelWidth(for: size.width)
-        window.setContentSize(size)
-    }
-
-    func showSettings(_ show: Bool) {
-        if show {
-            toWindow.isActive = false
-            toPanel.isActive = true
-            output.panel.isHidden = false
-        } else {
-            output.panel.isHidden = true
-            toPanel.isActive = false
-            toWindow.isActive = true
-        }
-        window.layoutIfNeeded()
-        root.layoutSubtreeIfNeeded()
-    }
-}
-
-@MainActor func interactiveControls(_ view: NSView) -> [NSControl] {
-    // AppKit's decorative NSImageView also inherits from NSControl.
-    if view is NSImageView { return [] }
-    if let field = view as? NSTextField, !field.isEditable { return [] }
-    if let control = view as? NSControl { return [control] }
-    return view.subviews.flatMap(interactiveControls)
-}
-
-@MainActor func send(_ control: NSControl) throws {
-    try expect(control.action != nil && control.target != nil, "Missing action target: \(control)")
-    try expect(control.sendAction(control.action, to: control.target), "Could not send action: \(control)")
-}
-
-@MainActor func themeLuma(_ window: NSWindow) -> CGFloat? {
-    var color: NSColor?
-    window.effectiveAppearance.performAsCurrentDrawingAppearance {
-        color = NativeTheme.canvas.usingColorSpace(.sRGB)
-    }
-    return color.map { 0.2126 * $0.redComponent + 0.7152 * $0.greenComponent + 0.0722 * $0.blueComponent }
-}
-
-@MainActor func layoutCheck(_ stage: Stage, at size: NSSize, panelWidth wantedWidth: CGFloat) throws -> [NSControl] {
-    stage.setViewport(size)
-    stage.showSettings(true)
-    let panel = stage.output.panel, web = stage.inertWebColumn
-    let panelBounds = panel.frame
-    try expect(!panel.isHidden && !stage.window.isVisible, "Test window unexpectedly visible or panel hidden")
-    try expect(panel is NativeSurfaceView && panel.subviews.filter { $0 is NativeGlassSurface }.count == 1,
-               "Only the settings header should use glass; the panel/background stays matte")
-    try expect(web.bounds.width >= 448 - 1, "Settings panel leaves too little width for the adjacent content")
-    try expect(near(stage.root.bounds.width, size.width) && near(stage.root.bounds.height, size.height), "Unexpected content size: \(stage.root.bounds)")
-    try expect(near(panelBounds.width, wantedWidth), "Panel width \(panelBounds.width), wanted \(wantedWidth)")
-    try expect(near(panelBounds.minY, 0) && near(panelBounds.maxY, stage.toolbar.frame.minY), "Panel overlaps toolbar or misses bottom")
-    try expect(!panelBounds.intersects(web.frame) && near(panelBounds.minX, web.frame.maxX) && near(panelBounds.maxX, stage.root.bounds.maxX),
-               "Adjacent columns overlap or leave a gap: panel \(panelBounds), content \(web.frame)")
-    try expect(stage.output.closeButton.accessibilityLabel() == "Закрыть настройки" &&
-               stage.output.closeButton.focusRingType == .exterior, "Missing close label or focus-ring style")
-    try expect(panel.bounds.insetBy(dx: -1, dy: -1).contains(panel.convert(stage.output.closeButton.bounds, from: stage.output.closeButton)),
-               "Close button clipped")
-    guard let scroll = panel.subviews.first(where: { $0 is NSScrollView }) as? NSScrollView,
-          let document = scroll.documentView else { throw Failed(description: "Missing settings scroll document") }
-    try expect(scroll.hasVerticalScroller && !scroll.hasHorizontalScroller && document.bounds.height > scroll.contentView.bounds.height,
-               "Settings do not have a bounded vertical scroll area")
-    try expect(near(document.bounds.width, scroll.contentView.bounds.width), "Settings document extends horizontally")
-    let controls = interactiveControls(document)
-    try expect(controls.count == 26, "Expected 26 interactive controls, got \(controls.count)")
-    var wrappedTextChecks = 0
-    for control in controls {
-        let name = control.accessibilityLabel() ?? ""
-        guard let row = control.superview,
-              let text = row.subviews.first(where: { $0 is NSStackView }) as? NSStackView else {
-            throw Failed(description: "Missing labeled row for \(name)")
-        }
-        try expect(!name.isEmpty, "Missing accessible label")
-        try expect(control.frame.width > 0 && control.frame.height > 0 && row.bounds.insetBy(dx: -1, dy: -1).contains(control.frame),
-                   "Clipped control \(name): \(control.frame) in \(row.bounds)")
-        try expect(!control.frame.intersects(text.frame), "Text overlaps control \(name)")
-        try expect(near(control.frame.maxX, row.bounds.maxX - 12), "Control \(name) is not aligned")
-        try expect(document.bounds.insetBy(dx: -1, dy: -1).contains(document.convert(row.bounds, from: row)),
-                   "Clipped row \(name): \(document.convert(row.bounds, from: row)) not in \(document.bounds)")
-        for case let label as NSTextField in text.arrangedSubviews {
-            try expect(label.bounds.width > 0 && label.bounds.height > 0 && label.maximumNumberOfLines == 0,
-                       "Missing wrapping or size for \(label.stringValue)")
-            let size = label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.bounds.width, height: 10_000))
-            if let size {
-                try expect(label.bounds.height + 3 >= size.height,
-                           "Text clipped for \(label.stringValue): \(label.bounds.height)pt, needs \(size.height)pt")
-            }
-            wrappedTextChecks += 1
-        }
-    }
-    let oldScroll = scroll.contentView.bounds.origin
-    scroll.contentView.scroll(to: NSPoint(x: 0, y: document.bounds.maxY - scroll.contentView.bounds.height))
-    scroll.reflectScrolledClipView(scroll.contentView)
-    try expect(scroll.contentView.bounds.minY > 0 && near(scroll.contentView.bounds.maxY, document.bounds.maxY),
-               "Cannot scroll to bottom of settings")
-    scroll.contentView.scroll(to: oldScroll)
-    scroll.reflectScrolledClipView(scroll.contentView)
-    print("PASS layout \(Int(size.width))×\(Int(size.height)): \(Int(panelBounds.width)) pt panel; \(controls.count) visible-on-scroll controls; \(wrappedTextChecks) wrapping labels")
-    return controls
-}
-
-@MainActor func run() throws {
-    try expect(HarnessPreferences.valid, "Test identity and preferences suite do not match")
-    try expect(AppConfig.version == "5.1.0" && AppConfig.displayVersion == "5.1",
-               "AppKit public version must be 5.1 and bundle version 5.1.0")
-
-    let defaults = HarnessPreferences.fixture
-    try expect(defaults.persistentDomain(forName: HarnessPreferences.name)?.isEmpty != false, "Test suite is not fresh")
-    defer { defaults.removePersistentDomain(forName: HarnessPreferences.name) }
-
+MainActor.assumeIsolated {
+    guard Profile.temporary, Bundle.main.bundleIdentifier?.hasPrefix("org.diecloud.testing.panel.") == true,
+          AppConfig.homeURL.isFileURL, CommandLine.arguments.contains("--temporary-profile")
+    else { fatalError("Refusing to start a nonisolated native smoke") }
+    // Exercise the real fail-closed startup BEFORE any fixture navigation.
+    Profile.defaults.set(true, forKey:"DieCloudeVPNAutoConnect")
     let app = NSApplication.shared
     _ = app.setActivationPolicy(.prohibited)
-    let model = SettingsState()
-    try expect(model.appearance == .system && model.accent == "mono", "Unexpected initial test preference values")
-    try expect(model.equalizerSliders.isEmpty, "Sliders should be built by the actual panel")
-    let minimum = AppConfig.minSize
-    let stage = Stage(model, size: minimum)
-    defer { stage.window.close() }
-
-    stage.window.layoutIfNeeded()
-    stage.root.layoutSubtreeIfNeeded()
-    try expect(stage.output.panel.isHidden && near(stage.inertWebColumn.frame.width, minimum.width),
-               "Initial layout: hidden=\(stage.output.panel.isHidden), mock web=\(stage.inertWebColumn.frame), root=\(stage.root.frame), window=\(stage.window.frame), wanted \(minimum)")
-    let normalSize = NSSize(width: 1120, height: 780)
-    let middleSize = NSSize(width: 890, height: 560)
-    var layoutIssues: [String] = []
-    // Keep the same live panel and controls mounted across consecutive grows and shrinks.
-    let layouts: [(NSSize, CGFloat)] = [(minimum, 312), (normalSize, 420), (middleSize, 351), (minimum, 312), (normalSize, 420)]
-    for (size, expectedWidth) in layouts {
-        do { _ = try layoutCheck(stage, at: size, panelWidth: expectedWidth) }
-        catch {
-            layoutIssues.append("\(Int(size.width))×\(Int(size.height)): \(error)")
-            print("FAIL layout \(layoutIssues.last!)")
+    let started = ProcessInfo.processInfo.systemUptime
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    DispatchQueue.main.asyncAfter(deadline:.now()+70) { fputs("FAIL native smoke timed out\n", stderr); exit(1) }
+    Task { @MainActor in
+        do {
+            try await exercise(started: started)
+            delegate.applicationWillTerminate(Notification(name:NSApplication.willTerminateNotification))
+            exit(0)
+        } catch {
+            delegate.applicationWillTerminate(Notification(name:NSApplication.willTerminateNotification))
+            fputs("FAIL \(error)\n", stderr); exit(1)
         }
     }
-    guard let scroll = stage.output.panel.subviews.compactMap({ $0 as? NSScrollView }).first,
-          let document = scroll.documentView else { throw Failed(description: "Missing document for controls smoke") }
-    let controls = interactiveControls(document)
-    let appearance = controls.compactMap { $0 as? NSPopUpButton }.first { $0.accessibilityLabel() == "Тема" }
-    guard let appearance,
-          let accent = controls.compactMap({ $0 as? NSSegmentedControl }).first,
-          let minimalist = controls.compactMap({ $0 as? NSSwitch }).first(where: { model.jsKey(of: $0) == "modernDesign" }) else {
-        throw Failed(description: "Missing appearance, accent or minimal design control")
-    }
-    try expect(appearance.itemTitles == ["Как в системе", "Светлая", "Тёмная"], "Unexpected appearance choices")
-    var lumas: [CGFloat] = []
-    for value in [SettingsState.Appearance.light, .dark, .system] {
-        appearance.selectItem(at: SettingsState.Appearance.allCases.firstIndex(of: value)!)
-        try send(appearance)
-        let effective = stage.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
-        let expected: NSAppearance.Name? = value == .system
-            ? app.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
-            : value == .dark ? .darkAqua : .aqua
-        try expect(model.appearance == value && effective == expected, "Window did not switch to \(value): \(String(describing: effective))")
-        try expect(SettingsState().appearance == value, "Appearance did not reload from isolated defaults")
-        let bridge = try JSONSerialization.jsonObject(with: Data(model.json.utf8)) as? [String: Any]
-        try expect(bridge?["appearance"] as? String == value.rawValue, "Appearance not serialized")
-        if value != .system {
-            guard let luma = themeLuma(stage.window) else { throw Failed(description: "Can't resolve adaptive canvas color") }
-            lumas.append(luma)
-        }
-    }
-    try expect(lumas.count == 2 && lumas[0] > 0.75 && lumas[1] < 0.30, "Canvas did not resolve to different themes")
-    print("PASS appearance: Light/Dark/System, effective native palette and preference reload")
-
-    accent.selectedSegment = 2
-    try send(accent)
-    minimalist.state = .off
-    try send(minimalist)
-    try expect(SettingsState().accent == "blue" && SettingsState().value(for: "modernDesign") == false &&
-               model.appearance == .system, "Separate accent or minimalist switch did not persist")
-    print("PASS accent and minimalist switches: target-action, independent of appearance")
-
-    guard let preset = model.equalizerPresetControl,
-          let enable = controls.compactMap({ $0 as? NSSwitch }).first(where: { $0.tag == -1 }),
-          let normalize = controls.compactMap({ $0 as? NSSwitch }).first(where: { $0.tag == -2 }) else {
-        throw Failed(description: "Equalizer components missing")
-    }
-    try expect(model.equalizerSliders.map(\.tag) == Array(0..<10), "Not exactly ten ordered sliders")
-    try expect(model.equalizerSliders.allSatisfy { $0.minValue == -12 && $0.maxValue == 12 }, "Incorrect EQ range")
-    enable.state = .on
-    normalize.state = .on
-    try send(enable)
-    try send(normalize)
-    preset.selectItem(at: 1)
-    try send(preset)
-    try expect(model.equalizerSliders.map(\.doubleValue) == SettingsState.equalizerPresets["bassBoost"], "Presets don't update native slider values")
-    model.equalizerSliders[0].doubleValue = 8
-    try send(model.equalizerSliders[0])
-    let reloaded = SettingsState()
-    try expect(preset.indexOfSelectedItem == SettingsState.equalizerPresetKeys.count &&
-               reloaded.equalizerBands[0] == 8 && reloaded.equalizerEnabled && reloaded.equalizerNormalization, "Custom EQ failed to reload")
-    print("PASS EQ controls: 10 bands, preset, custom gain, on/off and normalization persistence (no audio output)")
-
-    guard let reset = controls.compactMap({ $0 as? NSButton }).first(where: { $0.accessibilityLabel() == "Сбросить оформление" }) else {
-        throw Failed(description: "Missing reset button")
-    }
-    try send(reset)
-    try expect(model.accent == "mono" && model.appearance == .system && model.value(for: "modernDesign") == true &&
-               minimalist.state == .on && model.equalizerBands[0] == 8, "Design reset modified the wrong settings")
-    try send(stage.output.closeButton)
-    try expect(stage.output.panel.isHidden && near(stage.inertWebColumn.frame.width, 1120) &&
-               !stage.window.isVisible, "Close action did not restore full content column")
-    try expect(stage.probe.blockedServiceActions == 0, "An external-action stub was unexpectedly invoked")
-    print("PASS reset and close: design-only reset, panel closes and adjacent view re-expands")
-    try expect(layoutIssues.isEmpty, layoutIssues.joined(separator: "; "))
-    try testWindowGeometry(minimum)
-    try testNativeGlass()
-    print("PASS settings/resize/appearance smoke on \(ProcessInfo.processInfo.operatingSystemVersionString); offscreen/programmatic test harness only")
-}
-
-do {
-    try MainActor.assumeIsolated { try run() }
-} catch {
-    fputs("FAIL \(error)\n", stderr)
-    exit(1)
+    withExtendedLifetime(delegate) { app.run() }
 }

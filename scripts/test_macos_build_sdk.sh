@@ -46,21 +46,17 @@ run_fixture() {
     return 1
   fi
 }
-export TEST_SDK=15.5 DIECLOUD_REQUIRE_APPKIT_GLASS=1
+export TEST_SDK=13.6
 run_fixture 1
-grep -Fq 'requires macOS SDK 26 or newer' "$stage/log"
+grep -Fq 'SDK macOS 14' "$stage/log"
 test ! -e "$stage/project/build"
 test ! -e "$SWIFT_ARGS"
 
-export TEST_SDK=26.5
-run_fixture 86
-grep -Fxq -- '-D' "$SWIFT_ARGS"
-grep -Fxq 'DIECLOUD_APPKIT_GLASS' "$SWIFT_ARGS"
-
-export TEST_SDK=15.5 DIECLOUD_REQUIRE_APPKIT_GLASS=0
-run_fixture 86
-if grep -Fxq 'DIECLOUD_APPKIT_GLASS' "$SWIFT_ARGS"; then
-  echo 'Older local SDK unexpectedly enabled native Liquid Glass.' >&2
-  exit 1
-fi
-printf '%s\n' 'macOS SDK contract: gate, native selection and local fallback passed.'
+for sdk in 14.0 15.5 26.5 27.3; do
+  export TEST_SDK="$sdk"
+  run_fixture 86
+  grep -Fxq -- '-sdk' "$SWIFT_ARGS"
+  grep -Fxq -- '/fake-sdk' "$SWIFT_ARGS"
+  grep -Fxq -- 'arm64-apple-macos14.0' "$SWIFT_ARGS"
+done
+printf '%s\n' 'macOS SDK contract: minimum deployment and compiler selection passed.'

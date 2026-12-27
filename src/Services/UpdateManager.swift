@@ -71,7 +71,7 @@ final class UpdateManager {
     private func present(_ lookup: Lookup, current: UpdateVersion, manual: Bool, window: NSWindow?) {
         switch lookup {
         case .success(.available(let update)):
-            let skipped = UserDefaults.standard.string(forKey: Self.skippedVersionKey).flatMap(UpdateVersion.init)
+            let skipped = Profile.defaults.string(forKey: Self.skippedVersionKey).flatMap(UpdateVersion.init)
             if manual || skipped != update.version { offer(update, window: window) }
         case .success(.current):
             if manual { showMessage("Обновлений нет", "Установлена актуальная версия \(current.displayVersion).", window) }
@@ -99,7 +99,7 @@ final class UpdateManager {
                     self?.showMessage("Не удалось открыть браузер", "Открой страницу релизов DieCloud и скачай указанный пакет.", window)
                 }
             case .alertSecondButtonReturn:
-                UserDefaults.standard.set(package.version.description, forKey: Self.skippedVersionKey)
+                Profile.defaults.set(package.version.description, forKey: Self.skippedVersionKey)
             default:
                 break
             }

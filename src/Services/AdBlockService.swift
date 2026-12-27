@@ -1,15 +1,15 @@
 import WebKit
 
-/// DieCloude 4.0.2 — трёхуровневый noAds V9:
+/// DieCloud — блокировка рекламы на трёх уровнях.
 /// 1. Network: WKContentRuleList (adblock-rules.json, V9)
 /// 2. Cosmetic CSS + DOM removal: theme-engine.js (selectors.ads)
 /// 3. Audio: пропуск/мут first-party прероллов в JS
 enum AdBlockService {
-    static var ruleListIdentifier: String {
-        let rules = encodedRules()
+    private static let rules = encodedRules()
+    private static let ruleListIdentifier: String = {
         let hash = rules.utf8.reduce(into: UInt64(5381)) { $0 = $0 &* 33 &+ UInt64($1) }
         return "DieCloudeAdBlock_\(hash)"
-    }
+    }()
 
     /// Загружает JSON-правила из бандла (Resources/adblock-rules.json),
     /// fallback — минимальный встроенный набор чтобы noAds не молчал.
@@ -36,10 +36,10 @@ enum AdBlockService {
             }
             store.compileContentRuleList(
                 forIdentifier: ruleListIdentifier,
-                encodedContentRuleList: encodedRules()
+                encodedContentRuleList: rules
             ) { list, error in
                 if let error {
-                    NSLog("DieCloude ad-block error: \(error)")
+                    NSLog("DieCloud ad-block error: \(error)")
                     completion(nil)
                     return
                 }

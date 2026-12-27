@@ -1,6 +1,6 @@
 # Windows window chrome offline evidence
 
-The runner extracts the current `GetWorkAreaInsets` and `TryHandleSnapButton` methods into a temporary harness with simulated Win32 calls. It requires Python 3 and the .NET 8 SDK. Run from the repository root:
+The runner extracts the current `GetWorkAreaInsets` and `TryHandleSnapButton` methods into a temporary harness with simulated Win32 calls. It requires Python 3 and the .NET 10 SDK. Run from the repository root:
 
 ```sh
 python3 tests/windows-chrome/run.py --repo .

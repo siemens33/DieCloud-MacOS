@@ -8,9 +8,26 @@ const string baseUrl = "https://github.com/siemens33/DieCloud-MacOS/releases/dow
 using var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures.json")));
 int count = 0;
 
-Check(new UpdateVersion(5, 1, 0).DisplayVersion == "5.1", "Zero patch is not shown in the product label");
+Check(new UpdateVersion(5, 2, 0).DisplayVersion == "5.2.0", "Product label must show full release version");
 Check(new UpdateVersion(5, 0, 3).DisplayVersion == "5.0.3", "Historical non-zero patch remains visible");
 count += 2;
+
+foreach (var (cpu, arch) in new[] { ("x64", UpdateArchitecture.X64), ("arm64", UpdateArchitecture.Arm64) })
+{
+    string setup = $"DieCloud-5.2.0-Setup-{cpu}.exe", portable = $"DieCloud-5.2.0-windows-{cpu}.zip";
+    UpdatePackage? Pick(params string[] names)
+    {
+        var assets = Array.ConvertAll(names, name => new {
+            name, state = "uploaded", size = 123, browser_download_url = $"{baseUrl}v5.2.0/{name}"
+        });
+        var json = JsonSerializer.SerializeToUtf8Bytes(new[] { new { draft = false, prerelease = false, tag_name = "v5.2.0", assets }});
+        return UpdateReleasePolicy.Select(json, new UpdateVersion(5, 1, 0), arch).Package;
+    }
+    Check(Pick(portable, setup)?.AssetName == setup, "Prefer the versioned installer");
+    Check(Pick(portable)?.AssetName == portable, "Accept the portable ZIP");
+    Check(Pick(setup.Replace("5.2.0", "5.1.0"), portable.Replace("5.2.0", "5.2.1")) == null, "Reject an inconsistent release");
+    count += 3;
+}
 
 foreach (var test in document.RootElement.GetProperty("versions").EnumerateArray())
 {

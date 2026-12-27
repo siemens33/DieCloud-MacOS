@@ -30,7 +30,7 @@ final class DiscordRPC {
 
     init(clientID: String = "") {
         let saved = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effective = !saved.isEmpty ? saved : (UserDefaults.standard.string(forKey: "DiscordClientID")?.trimmingCharacters(in: .whitespacesAndNewlines).filter(\.isNumber) ?? "")
+        let effective = !saved.isEmpty ? saved : (Profile.defaults.string(forKey: "DiscordClientID")?.trimmingCharacters(in: .whitespacesAndNewlines).filter(\.isNumber) ?? "")
         self.clientID = !effective.isEmpty ? effective : SettingsState.defaultDiscordClientID
         let env = ProcessInfo.processInfo.environment
         var directories: [String] = []
@@ -55,7 +55,7 @@ final class DiscordRPC {
                 if self.ready { self.sendActivity(nil) }
                 self.disconnect()
                 guard !self.clientID.isEmpty, self.clientID.allSatisfy({ $0.isASCII && $0.isNumber }) else {
-                    NSLog("DieCloude: configure a numeric DiscordClientID before enabling Discord RPC")
+                    NSLog("DieCloud: configure a numeric DiscordClientID before enabling Discord RPC")
                     return
                 }
                 self.socketIndex = 0
@@ -70,7 +70,7 @@ final class DiscordRPC {
             self.enabled = value
             if value {
                 guard !self.clientID.isEmpty, self.clientID.allSatisfy({ $0.isASCII && $0.isNumber }) else {
-                    NSLog("DieCloude: configure a numeric DiscordClientID before enabling Discord RPC")
+                    NSLog("DieCloud: configure a numeric DiscordClientID before enabling Discord RPC")
                     return
                 }
                 self.socketIndex = 0

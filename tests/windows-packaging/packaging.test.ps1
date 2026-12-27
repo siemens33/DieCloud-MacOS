@@ -69,13 +69,13 @@ try {
         } 'Run the packaging script in PowerShell 7 on Windows'
     }
 
-    $x64 = Get-DieCloudInstallerSpec win-x64
-    $arm = Get-DieCloudInstallerSpec WIN-ARM64
-    Assert-Equal $x64.InstallerName 'DieCloud-Windows-Setup-win-x64' 'x64 installer name'
-    Assert-Equal $x64.PortableName 'DieCloud-Windows-Portable-win-x64.zip' 'x64 portable name'
+    $x64 = Get-DieCloudInstallerSpec win-x64 5.2.0
+    $arm = Get-DieCloudInstallerSpec WIN-ARM64 5.2.0
+    Assert-Equal $x64.InstallerName 'DieCloud-5.2.0-Setup-x64' 'x64 installer name'
+    Assert-Equal $x64.PortableName 'DieCloud-5.2.0-windows-x64.zip' 'x64 portable name'
     Assert-Equal $x64.AllowedArchitectures 'x64compatible and not arm64' 'x64 installer guard'
-    Assert-Equal $arm.InstallerName 'DieCloud-Windows-Setup-win-arm64' 'ARM64 installer name'
-    Assert-Equal $arm.PortableName 'DieCloud-Windows-Portable-win-arm64.zip' 'ARM64 portable name'
+    Assert-Equal $arm.InstallerName 'DieCloud-5.2.0-Setup-arm64' 'ARM64 installer name'
+    Assert-Equal $arm.PortableName 'DieCloud-5.2.0-windows-arm64.zip' 'ARM64 portable name'
     Assert-Equal $arm.AllowedArchitectures 'arm64' 'ARM64 installer guard'
     $iss = Get-Content -LiteralPath (Join-Path $root 'windows/installer.iss') -Raw
     foreach ($line in 'AppVersion={#MyDisplayVersion}', 'VersionInfoVersion={#MyAppVersion}.0',

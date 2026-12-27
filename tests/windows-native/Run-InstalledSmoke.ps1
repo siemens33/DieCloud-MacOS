@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$InstalledExe,
     [Parameter(Mandatory)][switch]$DisposableOfflineGuest,
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion = '5.2.0',
     [string]$Fixture = (Join-Path $PSScriptRoot '../../dev/dc51-pages.html'),
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedExeSha256,
     [ValidateRange(15, 120)][int]$TimeoutSeconds = 55
@@ -37,12 +38,20 @@ function Assert-AppAlive([Diagnostics.Process]$App) {
     if ($App.HasExited) { throw "The installed app exited before readiness (code $($App.ExitCode))." }
 }
 
-function New-LoopbackPort {
-    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-    try {
-        $listener.Start()
-        return ([Net.IPEndPoint]$listener.LocalEndpoint).Port
-    } finally { $listener.Stop() }
+function Get-PlayerDebugPort {
+    # Two independent environments (local UI and player) each select a free loopback port.
+    # Only read the clean test user's known player data folder, never another profile.
+    $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DieCloud/WebView2Data'
+    foreach ($sub in 'EBWebView/DevToolsActivePort', 'DevToolsActivePort') {
+        $path = Join-Path $root $sub
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $lines = @(Get-Content -LiteralPath $path -TotalCount 1 -ErrorAction SilentlyContinue)
+            if ($lines.Count -and $lines[0] -match '^[0-9]{1,5}$') {
+                $port = [int]$lines[0]
+                if ($port -gt 0 -and $port -lt 65536) { return $port }
+            }
+        }
+    }
 }
 
 function Start-InstalledApp([int]$Port) {
@@ -68,9 +77,9 @@ function Find-Button($Root, [string]$AutomationId) {
     if ($null -ne $found -and -not $found.Current.IsOffscreen -and $found.Current.IsEnabled) { return $found }
 }
 
-function Find-Welcome($Root) {
+function Find-NamedButton($Root, [string]$LabelJson) {
     # Escaped source stays ASCII for both Windows PowerShell 5.1 and PowerShell 7.
-    $label = ConvertFrom-Json '"\u041d\u0430\u0447\u0430\u0442\u044c \u0441\u043b\u0443\u0448\u0430\u0442\u044c"'
+    $label = ConvertFrom-Json $LabelJson
     $name = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::NameProperty, $label)
     $element = $Root.FindFirst([Windows.Automation.TreeScope]::Descendants, $name)
@@ -82,6 +91,14 @@ function Find-Welcome($Root) {
         }
         $element = $walker.GetParent($element)
     }
+}
+
+function Find-Welcome($Root) {
+    Find-NamedButton $Root '"\u041d\u0430\u0447\u0430\u0442\u044c \u0441\u043b\u0443\u0448\u0430\u0442\u044c"'
+}
+
+function Find-Retry($Root) {
+    Find-NamedButton $Root '"\u041f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u044c"'
 }
 
 function Invoke-Button($Button) {
@@ -234,6 +251,7 @@ function Close-OwnedApp([Diagnostics.Process]$App) {
 }
 
 function Assert-InnoInstallRegistration([string]$Executable) {
+    $shortDisplay = $ExpectedVersion -replace '^(\d+\.\d+)\.0$', '$1'
     $subKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{D1EC10UD-5010-4A21-853B-EF0759B9DAFA}_is1'
     foreach ($view in @([Microsoft.Win32.RegistryView]::Registry32, [Microsoft.Win32.RegistryView]::Registry64)) {
         $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, $view)
@@ -243,7 +261,7 @@ function Assert-InnoInstallRegistration([string]$Executable) {
             try {
                 $location = [string]$entry.GetValue('InstallLocation', '')
                 $displayVersion = [string]$entry.GetValue('DisplayVersion', '')
-                if ($displayVersion -cne '5.1' -or [string]::IsNullOrWhiteSpace($location)) { continue }
+                if ($displayVersion -cnotin @($ExpectedVersion, $shortDisplay) -or [string]::IsNullOrWhiteSpace($location)) { continue }
                 $expected = Join-Path $location 'DieCloud.exe'
                 if (Test-Path -LiteralPath $expected -PathType Leaf) {
                     $registered = (Resolve-Path -LiteralPath $expected).ProviderPath
@@ -252,7 +270,7 @@ function Assert-InnoInstallRegistration([string]$Executable) {
             } finally { $entry.Dispose() }
         } finally { $base.Dispose() }
     }
-    throw 'No matching per-user DieCloud 5.1 Inno Setup registration. A portable EXE is not accepted.'
+    throw "No matching per-user DieCloud $ExpectedVersion Inno Setup registration. A portable EXE is not accepted."
 }
 
 Assert-OfflineGuest
@@ -261,11 +279,11 @@ if ((Split-Path -Leaf $exe) -ne 'DieCloud.exe') { throw 'Point to DieCloud.exe i
 Assert-InnoInstallRegistration $exe
 $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 if ($ExpectedExeSha256 -and $sha -ne $ExpectedExeSha256) { throw 'Installed EXE SHA-256 does not match the candidate.' }
-if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion -notmatch '^5\.1\.0(?:\.0)?$') {
-    throw 'This harness accepts only installed DieCloud 5.1.'
+if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion -notmatch ('^' + [regex]::Escape($ExpectedVersion) + '(?:\.0)?$')) {
+    throw "This harness expects installed DieCloud $ExpectedVersion."
 }
 $osInfo = Get-CimInstance Win32_OperatingSystem
-if ($osInfo.ProductType -ne 1 -or $osInfo.Version -notmatch '^10\.0\.' -or [int]$osInfo.BuildNumber -lt 10240) {
+if ($osInfo.ProductType -ne 1 -or $osInfo.Version -notmatch '^10\.0\.' -or [int]$osInfo.BuildNumber -lt 14393) {
     throw 'The smoke requires a Windows 10/11 client guest, not Windows Server.'
 }
 $arch = @(Get-CimInstance Win32_Processor | Select-Object -ExpandProperty Architecture -Unique)
@@ -294,7 +312,7 @@ if (-not $fixtureText.Contains('skipControl__next') -or -not $fixtureText.Contai
     throw 'Wrong fixture file: use the project-owned dev/dc51-pages.html.'
 }
 $fixtureBody = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($fixtureText))
-$port = New-LoopbackPort
+$port = 0
 $handler = [Net.Http.HttpClientHandler]::new()
 $handler.UseProxy = $false
 $http = [Net.Http.HttpClient]::new($handler)
@@ -309,7 +327,8 @@ try {
     $window = Wait-Value 'native visible DieCloud WPF window' { Get-WpfWindow $app }
     $welcome = Wait-Value 'first-run welcome action' { Assert-AppAlive $app; Find-Welcome $window }
     Invoke-Button $welcome
-    $retry = Wait-Value 'native retry action after offline navigation' { Assert-AppAlive $app; Find-Button $window 'RetryWebButton' }
+    $retry = Wait-Value 'native retry action after offline navigation' { Assert-AppAlive $app; Find-Retry $window }
+    $port = Wait-Value 'player environment debug port' { Get-PlayerDebugPort }
     $runtime = Wait-Value 'owned loopback-only Microsoft Evergreen listener' { Get-VerifiedDebugServer $app $port }
     $wsUrl = Wait-Value 'WebView page debugger' { Get-PageDebugger $http $port }
     $socket = [Net.WebSockets.ClientWebSocket]::new()
@@ -360,11 +379,14 @@ try {
     if ($settings.WelcomeShown -ne $true) { throw 'Welcome dismissal was not persisted to actual application settings.' }
 
     Assert-OfflineGuest
-    $secondPort = New-LoopbackPort
+    $secondPort = 0
     $app = Start-InstalledApp $secondPort
     $window = Wait-Value 'WPF window on actual restart' { Get-WpfWindow $app }
-    $null = Wait-Value 'native offline retry after restart' { Assert-AppAlive $app; Find-Button $window 'RetryWebButton' }
-    $null = Wait-Value 'owned actual WebView2 restart' { Get-VerifiedDebugServer $app $secondPort }
+    $null = Wait-Value 'native offline retry after restart' { Assert-AppAlive $app; Find-Retry $window }
+    $null = Wait-Value 'owned actual WebView2 restart' {
+        $p = Get-PlayerDebugPort
+        if ($p) { Get-VerifiedDebugServer $app $p }
+    }
     if (Find-Welcome $window) { throw 'First-run welcome reappeared despite saved dismissal.' }
     $closing = $app
     $app = $null

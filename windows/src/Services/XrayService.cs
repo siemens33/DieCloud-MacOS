@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -14,209 +15,170 @@ namespace DieCloud.Services;
 
 public sealed class XrayService : IDisposable
 {
-    public const int LocalHttpPort = 17890;
+    // WebView2 binds once per browser session. Keep the chosen loopback port stable only
+    // for the lifetime of this DieCloud process, including explicit route changes.
+    public static int LocalHttpPort { get; private set; }
+    private readonly object _processLock = new();
     private Process? _process;
-    // Both supported package formats place the checked, architecture-specific helper here.
-    // Do not execute stale copies left in application data or a legacy resources directory.
+    private bool _disposed;
     private readonly string _xrayPath = Path.Combine(AppContext.BaseDirectory, "xray.exe");
-    private readonly string _configPath;
-
-    public bool IsRunning => _process is { HasExited: false };
-    public string CurrentServerName { get; private set; } = "";
+    public bool IsRunning
+    {
+        get
+        {
+            try { return _process is { HasExited: false }; }
+            catch (InvalidOperationException) { return false; }
+        }
+    }
     public bool IsXrayInstalled => File.Exists(_xrayPath);
+    internal event Action? UnexpectedExit;
 
-    public XrayService()
+    public Task<bool> EnsureXrayAvailableAsync() => Task.FromResult(IsXrayInstalled);
+    public Task<bool> StartDirectModeAsync(CancellationToken token) => SwitchAsync(null, token);
+    public Task<bool> StartAsync(VPNServer server, CancellationToken token) => SwitchAsync(server, token);
+
+    // All process creation, termination and readiness waits happen off the WPF dispatcher.
+    private Task<bool> SwitchAsync(VPNServer? server, CancellationToken token) => Task.Run(() =>
     {
-        var dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DieCloud");
-        _configPath = Path.Combine(dataDir, "xray-config.json");
-    }
-
-    public Task<bool> EnsureXrayAvailableAsync(Action<string>? statusCallback = null)
-    {
-        var available = IsXrayInstalled;
-        if (!available)
-            statusCallback?.Invoke("Компонент VPN не найден в пакете DieCloud. Переустановите приложение или заново распакуйте полный архив.");
-        return Task.FromResult(available);
-    }
-
-    /// <summary>
-    /// Starts Xray with direct routing (pass-through) on port 17890 if no VPN is active.
-    /// This allows WebView2 to always bind to 127.0.0.1:17890 seamlessly.
-    /// </summary>
-    public bool StartDirectMode()
-    {
-        if (!TryStop() || !File.Exists(_xrayPath)) return false;
-
-        try
+        lock (_processLock)
         {
-            var directConfig = new JsonObject
+            if (_disposed || token.IsCancellationRequested || !IsXrayInstalled) return false;
+            try
             {
-                ["log"] = new JsonObject { ["loglevel"] = "warning" },
-                ["inbounds"] = new JsonArray
+                if (server != null && !MatchesProfile(server)) return false;
+                if (!TryStop()) return false;
+                using (var probe = new TcpListener(IPAddress.Loopback, LocalHttpPort))
                 {
-                    new JsonObject
-                    {
-                        ["listen"] = "127.0.0.1",
-                        ["port"] = LocalHttpPort,
-                        ["protocol"] = "http",
-                        ["settings"] = new JsonObject { ["timeout"] = 30 }
-                    }
-                },
-                ["outbounds"] = new JsonArray
-                {
-                    new JsonObject { ["protocol"] = "freedom", ["tag"] = "direct" }
+                    probe.ExclusiveAddressUse = true;
+                    probe.Start();
+                    LocalHttpPort = ((IPEndPoint)probe.LocalEndpoint).Port;
                 }
-            };
 
-            Directory.CreateDirectory(Path.GetDirectoryName(_configPath)!);
-            File.WriteAllText(_configPath, directConfig.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            return LaunchProcess();
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Error starting direct Xray: {ex.Message}");
-            return false;
-        }
-    }
+                var config = GenerateConfig(server);
+                if (config == null || token.IsCancellationRequested) return false;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                var process = Process.Start(new ProcessStartInfo
+                {
+                    FileName = _xrayPath,
+                    Arguments = "run -config stdin: -format json",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardInput = true,
+                    StandardInputEncoding = new UTF8Encoding(false)
+                });
+                if (process == null) return false;
+                _process = process;
+                // Private keys are passed over the owned pipe. No new plaintext config on disk.
+                using (var input = process.StandardInput)
+                    input.WriteAsync(config.AsMemory(), timeout.Token).GetAwaiter().GetResult();
 
-    public bool Start(VPNServer server)
-    {
-        if (!TryStop() || !File.Exists(_xrayPath)) return false;
-
-        try
-        {
-            var configJson = GenerateConfig(server);
-            if (string.IsNullOrEmpty(configJson)) return false;
-
-            Directory.CreateDirectory(Path.GetDirectoryName(_configPath)!);
-            File.WriteAllText(_configPath, configJson);
-            if (LaunchProcess())
-            {
-                CurrentServerName = server.Name;
-                return true;
+                if (WaitForPort(process, timeout.Token) && !token.IsCancellationRequested && !process.HasExited)
+                {
+                    process.Exited += ProcessExited;
+                    process.EnableRaisingEvents = true;
+                    return true;
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Error starting Xray with server: {ex.Message}");
-        }
-
-        return false;
-    }
-
-    public bool StartRaw(string rawUriOrJson)
-    {
-        var servers = SubscriptionParser.Parse(rawUriOrJson);
-        if (servers.Count > 0)
-        {
-            return Start(servers[0]);
-        }
-        return false;
-    }
-
-    private bool LaunchProcess()
-    {
-        try
-        {
-            var startInfo = new ProcessStartInfo
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException
+                or System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException)
             {
-                FileName = _xrayPath,
-                Arguments = $"run -c \"{_configPath}\"",
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                WindowStyle = ProcessWindowStyle.Hidden
-            };
-
-            _process = Process.Start(startInfo);
-            if (_process == null || _process.HasExited) return false;
-
-            // Healthcheck: wait for local port up to 2 seconds
-            if (WaitForPort(LocalHttpPort, 2000) && !_process.HasExited) return true;
+                Debug.WriteLine($"VPN change failed ({ex.GetType().Name}).");
+            }
             TryStop();
             return false;
         }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"LaunchProcess error: {ex.Message}");
-            TryStop();
-            return false;
-        }
+    });
+
+    internal static bool MatchesProfile(VPNServer server)
+    {
+        var parsed = SubscriptionParser.ParseLine(server.RawURI);
+        return parsed != null && parsed.Scheme == server.Scheme && parsed.Host == server.Host && parsed.Port == server.Port;
     }
 
-    private static bool WaitForPort(int port, int timeoutMs)
+    private static bool WaitForPort(Process process, CancellationToken token)
     {
-        var sw = Stopwatch.StartNew();
-        while (sw.ElapsedMilliseconds < timeoutMs)
+        while (!token.IsCancellationRequested && !process.HasExited)
         {
             try
             {
                 using var client = new TcpClient();
-                var result = client.BeginConnect("127.0.0.1", port, null, null);
-                if (result.AsyncWaitHandle.WaitOne(100))
-                {
-                    client.EndConnect(result);
-                    return true;
-                }
+                using var probe = CancellationTokenSource.CreateLinkedTokenSource(token);
+                probe.CancelAfter(100);
+                client.ConnectAsync(IPAddress.Loopback, LocalHttpPort, probe.Token).AsTask().GetAwaiter().GetResult();
+                return true;
             }
-            catch { }
-            Thread.Sleep(50);
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException) { }
+            if (token.WaitHandle.WaitOne(50)) break;
         }
         return false;
     }
 
-    internal bool TryStop()
+    private void ProcessExited(object? sender, EventArgs e)
     {
+        lock (_processLock)
+        {
+            if (_disposed || _process == null || !ReferenceEquals(sender, _process)) return;
+            _process.Dispose();
+            _process = null;
+        }
+        UnexpectedExit?.Invoke();
+    }
+
+    private bool TryStop()
+    {
+        var process = _process;
+        if (process == null) return true;
         try
         {
-            if (_process is { HasExited: false })
+            process.Exited -= ProcessExited;
+            if (!process.HasExited)
             {
-                _process.Kill(true);
-                if (!_process.WaitForExit(800)) return false;
+                process.Kill(true);
+                if (!process.WaitForExit(800))
+                {
+                    process.Exited += ProcessExited;
+                    return false;
+                }
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
         {
-            // Keep the original process record rather than assuming the tunnel stopped.
             Debug.WriteLine($"Could not stop the app's connection ({ex.GetType().Name}).");
+            process.Exited += ProcessExited;
             return false;
         }
-        _process?.Dispose();
+        process.Dispose();
         _process = null;
-        CurrentServerName = "";
         return true;
     }
 
-    public void Stop() => TryStop();
-
-    public static async Task<int?> MeasurePingAsync(VPNServer server, int timeoutMs = 2000)
+    public static async Task<int> MeasurePingAsync(VPNServer server, CancellationToken token)
     {
-        if (string.IsNullOrEmpty(server.Host) || server.Port <= 0) return null;
-
+        if (server.Host.Length == 0 || server.Port is < 1 or > 65535) return 9999;
         var sw = Stopwatch.StartNew();
         try
         {
             using var client = new TcpClient();
-            using var cts = new CancellationTokenSource(timeoutMs);
-            await client.ConnectAsync(server.Host, server.Port, cts.Token);
-            sw.Stop();
-            var ms = (int)sw.ElapsedMilliseconds;
-            server.PingMS = ms;
-            return ms;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(2500);
+            await client.ConnectAsync(server.Host, server.Port, timeout.Token).ConfigureAwait(false);
+            return (int)sw.ElapsedMilliseconds;
         }
-        catch
+        catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException)
         {
-            server.PingMS = null;
-            return null;
+            return 9999;
         }
     }
 
-    private static string? GenerateConfig(VPNServer server)
+    internal static string? GenerateConfig(VPNServer? server)
     {
         try
         {
-            var outbound = OutboundObject(server.RawURI);
+            var outbound = server == null
+                ? new JsonObject { ["protocol"] = "freedom", ["tag"] = "direct" }
+                : MatchesProfile(server) ? OutboundObject(server.RawURI) : null;
             if (outbound == null) return null;
-
             var root = new JsonObject
             {
                 ["log"] = new JsonObject { ["loglevel"] = "warning" },
@@ -230,18 +192,14 @@ public sealed class XrayService : IDisposable
                         ["settings"] = new JsonObject { ["timeout"] = 30 }
                     }
                 },
-                ["outbounds"] = new JsonArray
-                {
-                    outbound,
-                    new JsonObject { ["protocol"] = "freedom", ["tag"] = "direct" }
-                }
+                ["outbounds"] = new JsonArray { outbound }
             };
 
             return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Failed to generate Xray config: {ex.Message}");
+            Debug.WriteLine($"Failed to generate Xray config ({ex.GetType().Name}).");
             return null;
         }
     }
@@ -255,7 +213,7 @@ public sealed class XrayService : IDisposable
 
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var c)) return null;
         var scheme = c.Scheme.ToLowerInvariant();
-        var host = c.Host;
+        var host = c.DnsSafeHost;
         var port = c.Port > 0 ? c.Port : (scheme == "socks" ? 1080 : 443);
 
         var query = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -339,7 +297,7 @@ public sealed class XrayService : IDisposable
 
         if (scheme == "trojan")
         {
-            var password = c.UserInfo;
+            var password = Uri.UnescapeDataString(c.UserInfo);
             return new JsonObject
             {
                 ["protocol"] = "trojan",
@@ -360,7 +318,7 @@ public sealed class XrayService : IDisposable
             };
         }
 
-        if (scheme is "socks" or "ss")
+        if (scheme == "socks")
         {
             return new JsonObject
             {
@@ -474,6 +432,10 @@ public sealed class XrayService : IDisposable
 
     public void Dispose()
     {
-        Stop();
+        lock (_processLock)
+        {
+            _disposed = true;
+            TryStop();
+        }
     }
 }

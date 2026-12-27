@@ -8,7 +8,7 @@ enum AppMenuBuilder {
         // 1. Меню приложения
         let appItem = NSMenuItem()
         let appMenu = NSMenu(title: AppConfig.name)
-        appMenu.addItem(withTitle: "О программе \(AppConfig.name)", action: #selector(AppDelegate.toggleInfoPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "О программе \(AppConfig.name)", action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "")
         let prefs = NSMenuItem(title: "Настройки…", action: #selector(AppDelegate.toggleInfoPanel(_:)), keyEquivalent: ",")
         prefs.keyEquivalentModifierMask = .command
         appMenu.addItem(prefs)
@@ -25,7 +25,7 @@ enum AppMenuBuilder {
         // чтобы не перехватывать пробел во время набора поискового запроса.
         let playerItem = NSMenuItem()
         let playerMenu = NSMenu(title: "Плеер")
-        let commands = NSMenuItem(title: "Быстрые команды…", action: #selector(AppDelegate.openPlayerCommands(_:)), keyEquivalent: "p")
+        let commands = NSMenuItem(title: "Пульт плеера…", action: #selector(AppDelegate.openPlayerCommands(_:)), keyEquivalent: "p")
         commands.keyEquivalentModifierMask = [.command, .shift]
         commands.target = target
         playerMenu.addItem(commands)
@@ -104,7 +104,7 @@ enum AppMenuBuilder {
         viewMenu.addItem(withTitle: "Обновить", action: #selector(AppDelegate.reloadPage(_:)), keyEquivalent: "r")
         viewMenu.addItem(withTitle: "Домой", action: #selector(AppDelegate.loadHome(_:)), keyEquivalent: "0")
         viewMenu.addItem(.separator())
-        viewMenu.addItem(withTitle: "Focus Mode", action: #selector(AppDelegate.toggleFocusFromMenu(_:)), keyEquivalent: "")
+        viewMenu.addItem(withTitle: "Режим фокуса", action: #selector(AppDelegate.toggleFocusFromMenu(_:)), keyEquivalent: "")
         let adBlockItem = NSMenuItem(title: "Режим без рекламы", action: #selector(AppDelegate.toggleAdBlockFromMenu(_:)), keyEquivalent: "a")
         adBlockItem.keyEquivalentModifierMask = [.command, .shift]
         viewMenu.addItem(adBlockItem)

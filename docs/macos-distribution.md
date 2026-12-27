@@ -20,7 +20,7 @@ python3 -B scripts/prepare_macos_release.py \
 
 Скрипт отклоняет несогласованную версию, неподходящий сертификат, неожиданные файлы или ссылки в .app и несовпадающие ресурсы. Он подписывает временную копию: два Xray-бинарника, затем приложение, затем образ UDZO. Для исполняемого кода включены Hardened Runtime и защищённая временная метка; для образа используются отдельный идентификатор подписи и временная метка. Проверяются обе архитектуры, подпись Apple Developer ID Application нужной команды и целостность DMG. Для защищённой временной метки codesign обращается к службе Apple. Отправки сборки на нотариализацию на этом шаге нет.
 
-Успешный результат — новый каталог `build/DieCloud-…-signed-…/` с `DieCloud-macos-universal.dmg`. Обычный тестовый образ и исходный .app не перезаписываются. Этот кандидат **подписан, но не нотариализован**.
+Успешный результат — новый каталог `build/DieCloud-…-signed-…/` с `DieCloud-<версия>-macos-universal.dmg`. Обычный тестовый образ и исходный .app не перезаписываются. Этот кандидат **подписан, но не нотариализован**.
 
 ## 2. Отдельно отправить Apple после разрешения
 
@@ -30,18 +30,20 @@ python3 -B scripts/prepare_macos_release.py \
 (
   set -eu
   umask 077
-  signed_dmg='/absolute/path/to/DieCloud-macos-universal.dmg'
+  signed_dmg='/absolute/path/to/DieCloud-5.2.0-macos-universal.dmg'
   profile='diecloud-notary'
   test -f "$signed_dmg"
   test ! -L "$signed_dmg"
-  test "$(basename "$signed_dmg")" = 'DieCloud-macos-universal.dmg'
   checkout="$(pwd -P)"
+  version="$(python3 -B "$checkout/scripts/check_version.py")"
+  filename="DieCloud-$version-macos-universal.dmg"
+  test "$(basename "$signed_dmg")" = "$filename"
   signed_dir="$(cd "$(dirname "$signed_dmg")" && pwd -P)"
   test "$(dirname "$signed_dir")" = "$checkout/build"
   case "$(basename "$signed_dir")" in DieCloud-*-signed-*) ;; *) exit 1;; esac
 
   work="$(mktemp -d "$checkout/build/.notary-review.XXXXXX")"
-  image="$work/DieCloud-macos-universal.dmg"
+  image="$work/$filename"
   cp -p "$signed_dmg" "$image"
   codesign --verify --strict -R '=anchor apple generic and identifier "local.diecloude.native.distribution-dmg" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$image"
   xcrun notarytool submit "$image" --keychain-profile "$profile" \
@@ -55,9 +57,9 @@ python3 -B scripts/prepare_macos_release.py \
   spctl --assess --type open --context context:primary-signature --verbose "$image"
 
   output="$(mktemp -d "$PWD/build/DieCloud-notarized.XXXXXX")"
-  mv "$image" "$output/DieCloud-macos-universal.dmg"
-  (cd "$output" && shasum -a 256 DieCloud-macos-universal.dmg > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
-  printf 'Notarized DMG: %s\n' "$output/DieCloud-macos-universal.dmg"
+  mv "$image" "$output/$filename"
+  (cd "$output" && shasum -a 256 "$filename" > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
+  printf 'Notarized DMG: %s\n' "$output/$filename"
 )
 ```
 
