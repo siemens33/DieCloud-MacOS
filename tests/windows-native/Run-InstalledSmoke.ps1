@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$InstalledExe,
     [Parameter(Mandatory)][switch]$DisposableOfflineGuest,
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion = '5.2.3',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion = '5.2.4',
     [string]$Fixture = (Join-Path $PSScriptRoot '../../dev/dc51-pages.html'),
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedExeSha256,
     [ValidateRange(15, 120)][int]$TimeoutSeconds = 55

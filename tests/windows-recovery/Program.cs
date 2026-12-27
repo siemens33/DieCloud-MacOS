@@ -104,3 +104,71 @@ foreach (var (process, rid) in new[] { (Architecture.X64, "win-x64"), (Architect
     Check(Select(_ => false) == null);
 }
 Console.WriteLine($"{count} recovery and WebView2 startup contract checks passed (offline fixtures).");
+
+// Regression for the reported existing-runtime / InvalidDataException failure path.
+// The old "first event only" gate rejected the actual navigation after an unrelated
+// starting event, then treated OperationCanceled for any navigation as shell failure.
+foreach (bool toolbar in new[] { true, false })
+{
+    var nav = new ShellNavigation(toolbar);
+    bool oldInitial = true;
+    bool LegacyAllow(string uri) { bool accept = oldInitial && uri == "about:blank"; oldInitial = false; return accept; }
+    Check(!LegacyAllow("https://blocked.invalid/") && !LegacyAllow("about:blank"));
+    Check(!nav.AllowNavigation("https://blocked.invalid/", 1, false));
+    Check(nav.AllowNavigation("about:blank", 2, false));
+    Check(nav.NavigationCompleted(1, false, 14, 0) == null);
+    Check(nav.AllowNavigation(nav.Address, 3, false));
+    Check(nav.NavigationCompleted(2, false, 14, 0) == null && !nav.IsReady);
+    Check(!nav.AllowNavigation(nav.Address, 4, false)); // reload / unwanted navigation
+    Check(!nav.AllowNavigation("https://blocked.invalid/", 3, true)); // redirect
+    Check(!nav.AllowNavigation("about:blank", 5, false));
+    Check(!nav.TrustedSource(nav.Address, nav.Address)); // before local bytes served
+    Check(nav.DecideResource(nav.Address, "GET", ShellResourceKind.Document) == ShellResponseKind.Document);
+    foreach (var (url, method, kind) in new[] {
+        (nav.Address + "?foo", "GET", ShellResourceKind.Document),
+        (nav.Address + "#foo", "GET", ShellResourceKind.Document),
+        (nav.Origin + "/other.html", "GET", ShellResourceKind.Document),
+        (nav.Address, "POST", ShellResourceKind.Document),
+        (nav.Address, "GET", ShellResourceKind.Other),
+        ("https://soundcloud.com/", "GET", ShellResourceKind.Document),
+        ("file:///C:/Users/data", "GET", ShellResourceKind.Document),
+        ("data:text/html,test", "GET", ShellResourceKind.Document),
+        ("blob:https://other.invalid/id", "GET", ShellResourceKind.Media),
+        ("blob:" + nav.Origin + "/id", "GET", ShellResourceKind.Other)
+    }) Check(nav.DecideResource(url, method, kind) == ShellResponseKind.Denied);
+    Check(nav.DecideResource("data:font/woff2;base64,abc", "GET", ShellResourceKind.Font) == ShellResponseKind.Inline);
+    Check(nav.DecideResource("blob:" + nav.Origin + "/id", "GET", ShellResourceKind.Media) ==
+        (toolbar ? ShellResponseKind.Denied : ShellResponseKind.Inline));
+    nav.DocumentServed();
+    Check(nav.TrustedSource(nav.Address, nav.Address));
+    Check(!nav.TrustedSource("about:blank", nav.Address) && !nav.TrustedSource(nav.Address, "about:blank"));
+    Check(!nav.TrustedSource(new ShellNavigation(!toolbar).Address, nav.Address)); // separate origins
+    if (toolbar)
+    {
+        nav.ScriptReady();
+        Check(!nav.IsReady);
+        Check(nav.NavigationCompleted(3, true, 0, 200) == null && nav.IsReady);
+    }
+    else
+    {
+        Check(nav.NavigationCompleted(3, true, 0, 200) == null && !nav.IsReady);
+        Check(nav.StartupTimeout().Detail.Contains("ReadyMissing"));
+        nav.ScriptReady();
+        Check(nav.IsReady);
+    }
+    Check(nav.NavigationCompleted(4, false, 14, 0) == null && nav.IsReady);
+}
+
+var actualFailure = new ShellNavigation(false);
+Check(actualFailure.AllowNavigation(actualFailure.Address, 7, false));
+Check(actualFailure.StartupTimeout().Detail.Contains("DocumentNotServed"));
+actualFailure.DocumentServed();
+var navFailure = actualFailure.NavigationCompleted(7, false, 14, 0);
+Check(navFailure?.Detail.Contains("WebError=14") == true && !actualFailure.IsReady);
+Check(!actualFailure.TrustedSource(actualFailure.Address, actualFailure.Address));
+Check(WebViewStartupPolicy.Explain(navFailure, registered, "X64", "shell", _ => false)
+    .Diagnostic.Contains("WebError=14"));
+var noResource = new ShellNavigation(true);
+Check(noResource.AllowNavigation(noResource.Address, 1, false) &&
+      noResource.NavigationCompleted(1, true, 0, 200) != null);
+Console.WriteLine($"{count} Windows recovery, discovery, origin and navigation-event regression checks passed.");

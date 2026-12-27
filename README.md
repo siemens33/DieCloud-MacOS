@@ -1,10 +1,10 @@
 <div align="center"><img src="resources/DieCloudeIcon.png" alt="" width="68">
 
-## DieCloud 5.2.3 для macOS и Windows
+## DieCloud 5.2.4 для macOS и Windows
 
 **SoundCloud в отдельном окне. Плеер, эквалайзер и единый интерфейс.**
 
-![DieCloud 5.2.3](https://img.shields.io/badge/DieCloud-5.2.3-c86648?style=flat-square) ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-525963?style=flat-square) ![Windows x64 и ARM64](https://img.shields.io/badge/Windows-x64%20%2F%20ARM64-525963?style=flat-square)
+![DieCloud 5.2.4](https://img.shields.io/badge/DieCloud-5.2.4-c86648?style=flat-square) ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-525963?style=flat-square) ![Windows x64 и ARM64](https://img.shields.io/badge/Windows-x64%20%2F%20ARM64-525963?style=flat-square)
 
 [Скачать](#download) · [Интерфейс](#interface) · [Собрать из исходников](#build) · [Проверки](#checks)
 
@@ -18,19 +18,19 @@
 
 [**Последний публичный выпуск**](https://github.com/siemens33/DieCloud-MacOS/releases/latest) · [все версии](https://github.com/siemens33/DieCloud-MacOS/releases).
 
-| Система | Файл в релизе 5.2.3 | Без установки |
+| Система | Файл в релизе 5.2.4 | Без установки |
 | :--- | :--- | :--- |
-| macOS 14+ · Apple Silicon и Intel | `DieCloud-5.2.3-macos-universal.dmg` | — |
-| Windows · x64 | `DieCloud-5.2.3-Setup-x64.exe` | `DieCloud-5.2.3-windows-x64.zip` |
-| Windows · ARM64 | `DieCloud-5.2.3-Setup-arm64.exe` | `DieCloud-5.2.3-windows-arm64.zip` |
+| macOS 14+ · Apple Silicon и Intel | `DieCloud-5.2.4-macos-universal.dmg` | — |
+| Windows · x64 | `DieCloud-5.2.4-Setup-x64.exe` | `DieCloud-5.2.4-windows-x64.zip` |
+| Windows · ARM64 | `DieCloud-5.2.4-Setup-arm64.exe` | `DieCloud-5.2.4-windows-arm64.zip` |
 
 На **Mac** откройте DMG и перетащите приложение в «Программы». Локальная сборка по умолчанию использует подпись ad-hoc, а не Developer ID. Если macOS блокирует запуск, не отключайте Gatekeeper. [О подписи и распространении](docs/macos-distribution.md).
 
-На **Windows** выберите файл для своей архитектуры. ZIP распакуйте целиком и запустите `DieCloud.exe` из распакованной папки. В пакет включена .NET, но нужен установленный [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download). В 5.2.3 уточнена диагностика запуска, в том числе если установленный WebView2 не удаётся использовать. При сбое воспользуйтесь подсказками приложения и официальной страницей Microsoft. Нативный запуск и обновление на Windows требуют проверки.
+На **Windows** выберите файл для своей архитектуры. ZIP распакуйте целиком и запустите `DieCloud.exe` из распакованной папки. В пакет включена .NET, но нужен установленный [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download). В 5.2.4 переработана загрузка локального интерфейса при уже установленном WebView2; исправлено сопоставление событий навигации. При сбое воспользуйтесь подсказками приложения и официальной страницей Microsoft. Нативный запуск и обновление на Windows требуют проверки.
 
 <a id="interface"></a>
 
-### Интерфейс 5.2.3
+### Интерфейс 5.2.4
 
 - **Кинематографическое знакомство.** Короткая оригинальная 3D-заставка с чёрно-серебристым знаком Dc и звуковыми эффектами без музыки теперь доступна и тем, кто не смог увидеть её до обновления. Её можно пропустить, выключить звук или повторно открыть вручную; при системном сокращении движений видео не запускается автоматически.
 - **Новое окно обновления.** При появлении нового выпуска DieCloud показывает текущую и доступную версию, заметки и подходящий файл. С версии 5.2.1 можно загрузить пакет прямо в приложении, следить за прогрессом и отменить загрузку. Перед открытием файла проверяются размер и SHA-256; автоматической установки нет. Переход с 5.2.0 на 5.2.1 выполняется через прежнее окно с загрузкой в браузере.
@@ -69,7 +69,7 @@
 /bin/zsh package-dmg.sh --reveal
 ```
 
-Результат: `build/DieCloud-5.2.3-macos-universal.dmg`.
+Результат: `build/DieCloud-5.2.4-macos-universal.dmg`.
 
 **Windows.** Нужны PowerShell 7, .NET 10 SDK, Python 3.10+ и Inno Setup 6.3+. Выполните строку для нужной архитектуры:
 
@@ -92,7 +92,7 @@ zsh 'scripts/Опубликовать обновление.command'
 
 ### Проверки
 
-[Проверки 5.2.3](docs/QA-5.2.3.md) · [Проверки предыдущего выпуска 5.2.2](docs/QA-5.2.2.md) · [Что изменилось в 5.2.3](RELEASE_NOTES.md) · [История версий](CHANGELOG.md)
+[Проверки 5.2.4](docs/QA-5.2.4.md) · [Проверки предыдущего выпуска 5.2.3](docs/QA-5.2.3.md) · [Что изменилось в 5.2.4](RELEASE_NOTES.md) · [История версий](CHANGELOG.md)
 
 ### О проекте
 

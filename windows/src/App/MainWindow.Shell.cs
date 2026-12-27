@@ -26,6 +26,7 @@ public partial class MainWindow
         if (_isClosing || _shellStarting) return;
         _shellStarting = true;
         _shellFailed = false;
+        _shellFailedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ShellFailure.Visibility = Visibility.Collapsed;
         try
         {
@@ -36,7 +37,7 @@ public partial class MainWindow
             if (!_isClosing) RenderShell(focusBody: true);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        catch (Exception ex) { ShellFailed(ex); }
+        catch (Exception ex) { ShellFailed(ex, _toolbar == null ? "Оболочка/среда" : "Оболочка/панель"); }
         finally { _shellStarting = false; }
     }
 
@@ -44,7 +45,7 @@ public partial class MainWindow
     {
         var document = new ShellDocument(toolbar);
         document.Command += DispatchShellCommand;
-        document.Failed += () => ShellFailed(null);
+        document.Failed += exception => { if (ReferenceEquals(document, _toolbar) || ReferenceEquals(document, _body)) ShellFailed(exception, toolbar ? "Оболочка/панель" : "Оболочка/содержимое"); };
         host.Children.Add(document.Control);
         return document;
     }
@@ -62,18 +63,19 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            if (ReferenceEquals(body, _body)) ShellFailed(ex);
+            if (ReferenceEquals(body, _body)) ShellFailed(ex, "Оболочка/содержимое");
         }
     }
 
-    private void ShellFailed(Exception? exception)
+    private void ShellFailed(Exception? exception, string stage)
     {
         if (_isClosing || _shellFailed) return;
         _shellFailed = true;
+        _shellFailedSignal.TrySetResult(); // A failed welcome must not prevent a future hotfix.
         CompleteCinematic("unavailable"); // Retry the local shell without replaying a failed movie.
         DisposeShell();
         UpdateWebViewVisibility();
-        var failure = WebViewStartup.Explain(exception, "Оболочка");
+        var failure = WebViewStartup.Explain(exception, stage);
         ShellFailureText.Text = failure.Description;
         RuntimeDownloadButton.Visibility = failure.Issue == WebViewIssue.RuntimeAbsent
             ? Visibility.Visible : Visibility.Collapsed;
@@ -89,6 +91,13 @@ public partial class MainWindow
         await StartShellAsync(token);
         if (!token.IsCancellationRequested && !_shellFailed && _replacePartiallyInitializedWebView)
             await RetryAsync(bypass: false); // Preserve VPN and profile on recovery.
+    }
+
+    private async void RepairUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isClosing || !_shellFailed) return;
+        await _updateManager.CheckForUpdatesAsync(this, silentWhenCurrent: false, cancellationToken: _windowLifetime.Token,
+            waitToPresent: WaitForIntroAndWelcomeAsync);
     }
 
     private void RuntimeDownload_Click(object sender, RoutedEventArgs e)
@@ -154,7 +163,7 @@ public partial class MainWindow
         HeldMessage.Visibility = side && _shell.Error != null ? Visibility.Visible : Visibility.Collapsed;
         if (_body == null)
         {
-            if (_shellEnvironment != null && _toolbar != null) _ = CreateBodyAsync(_shellEnvironment);
+            if (_shellEnvironment != null && _toolbar is { IsReady: true }) _ = CreateBodyAsync(_shellEnvironment);
             return;
         }
         _body.SetVisible(true);

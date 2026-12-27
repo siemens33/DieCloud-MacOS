@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,25 +14,33 @@ namespace DieCloud.Web;
 /// <summary>Local presentation surface. It has no player cookies, host objects or remote content.</summary>
 internal sealed class ShellDocument : IDisposable
 {
-    private static readonly Lazy<string> Html = new(() =>
+    private static readonly Lazy<byte[]> Html = new(() =>
     {
         using var stream = typeof(ShellDocument).Assembly.GetManifestResourceStream("DieCloud.resources.shell.html")
-            ?? throw new InvalidDataException("Ресурс интерфейса DieCloud отсутствует.");
-        using var reader = new StreamReader(stream, Encoding.UTF8);
-        return reader.ReadToEnd();
+            ?? throw new ShellLoadException(ShellLoadStage.Resource);
+        // The HTML is always the canonical embedded resource, not a mutable file or remote URL.
+        if (stream.Length is <= 0 or > 2 * 1024 * 1024)
+            throw new ShellLoadException(ShellLoadStage.Resource);
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        return bytes;
     });
     private readonly bool _toolbar;
+    private readonly ShellNavigation _navigation;
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CoreWebView2? _core;
-    private bool _initialNavigation = true;
     private bool _visible = true;
     private bool _disposed;
     private string? _lastRender;
     internal WebView2 Control { get; } = new() { AllowExternalDrop = false };
     internal event Action<ShellCommand>? Command;
-    internal event Action? Failed;
+    internal event Action<Exception?>? Failed;
 
-    internal ShellDocument(bool toolbar) => _toolbar = toolbar;
+    internal ShellDocument(bool toolbar)
+    {
+        _toolbar = toolbar;
+        _navigation = new ShellNavigation(toolbar);
+    }
 
     internal static Task<CoreWebView2Environment> CreateEnvironmentAsync()
     {
@@ -50,6 +57,7 @@ internal sealed class ShellDocument : IDisposable
         await Control.EnsureCoreWebView2Async(environment, options);
         token.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
+        var html = Html.Value;
         var core = _core = Control.CoreWebView2;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
@@ -73,55 +81,86 @@ internal sealed class ShellDocument : IDisposable
             CoreWebView2WebResourceRequestSourceKinds.All);
         core.WebResourceRequested += (_, e) =>
         {
-            // Inline assets only. NavigateToString uses an opaque about:blank document.
-            // A first-run film creates a renderer-local blob from the embedded resource.
-            // This exception is media-only, never usable for fetch, navigation or network.
-            bool localFilm = !_toolbar && e.ResourceContext == CoreWebView2WebResourceContext.Media
-                && e.Request.Uri.StartsWith("blob:null/", StringComparison.OrdinalIgnoreCase);
-            if (!localFilm && !e.Request.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
-                && e.Request.Uri != "about:blank")
-                e.Response = environment.CreateWebResourceResponse(Stream.Null, 403, "Forbidden", "");
+            var kind = e.ResourceContext switch
+            {
+                CoreWebView2WebResourceContext.Document => ShellResourceKind.Document,
+                CoreWebView2WebResourceContext.Font => ShellResourceKind.Font,
+                CoreWebView2WebResourceContext.Media => ShellResourceKind.Media,
+                _ => ShellResourceKind.Other
+            };
+            switch (_navigation.DecideResource(e.Request.Uri, e.Request.Method, kind))
+            {
+                case ShellResponseKind.Document:
+                    // .invalid is a reserved non-resolving domain. Every matching document is
+                    // answered synchronously from memory by the app; never navigate to the network.
+                    // Give WebView2 its own stream until it has consumed the response body.
+                    e.Response = environment.CreateWebResourceResponse(new MemoryStream(html, writable: false),
+                        200, "OK", "Content-Type: text/html; charset=utf-8\r\n" +
+                        "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n");
+                    _navigation.DocumentServed();
+                    break;
+                case ShellResponseKind.Denied:
+                    e.Response = environment.CreateWebResourceResponse(Stream.Null, 403, "Forbidden", "");
+                    break;
+                // The embedded fonts and the renderer-local, body-only movie never use the network.
+            }
         };
         core.WebMessageReceived += MessageReceived;
         core.ProcessFailed += ProcessFailed;
-        core.NavigateToString(Html.Value);
-        await _ready.Task.WaitAsync(TimeSpan.FromSeconds(15), token);
+        core.SourceChanged += (_, _) =>
+        {
+            if (!_disposed && _ready.Task.IsCompletedSuccessfully && !TrustedCurrentSource())
+                ReportFailure(new ShellLoadException(ShellLoadStage.UntrustedSource));
+        };
+        core.Navigate(_navigation.Address);
+        try { await _ready.Task.WaitAsync(TimeSpan.FromSeconds(15), token); }
+        catch (TimeoutException) { throw _navigation.StartupTimeout(); }
     }
+
+    private bool TrustedCurrentSource() =>
+        _core != null && _navigation.TrustedSource(_core.Source, _core.Source);
 
     private void NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        e.Cancel = !_initialNavigation || e.Uri != "about:blank";
-        _initialNavigation = false;
+        e.Cancel = !_navigation.AllowNavigation(e.Uri, e.NavigationId, e.IsRedirected);
     }
 
     private void NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
-        if (!e.IsSuccess && !_ready.Task.IsCompleted)
-            _ready.TrySetException(new InvalidDataException("Не удалось открыть интерфейс DieCloud."));
+        if (_disposed || _ready.Task.IsCompleted) return;
+        var failure = _navigation.NavigationCompleted(e.NavigationId, e.IsSuccess, (int)e.WebErrorStatus, e.HttpStatusCode);
+        if (failure != null) _ready.TrySetException(failure);
+        else CompleteIfReady();
+    }
+
+    private void CompleteIfReady()
+    {
+        if (_navigation.IsReady) _ready.TrySetResult();
     }
 
     private void ProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
         if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited
             or CoreWebView2ProcessFailedKind.RenderProcessExited)
-            ReportFailure();
+            ReportFailure(new ShellLoadException(ShellLoadStage.Renderer, (int)e.ProcessFailedKind));
     }
 
-    private void ReportFailure()
+    private void ReportFailure(Exception? failure = null)
     {
         if (_disposed) return;
-        if (_ready.TrySetException(new InvalidOperationException("Интерфейс DieCloud недоступен."))) return;
-        _ = Control.Dispatcher.InvokeAsync(() => { if (!_disposed) Failed?.Invoke(); });
+        failure ??= new ShellLoadException(ShellLoadStage.Script);
+        if (_ready.TrySetException(failure)) return;
+        _ = Control.Dispatcher.InvokeAsync(() => { if (!_disposed) Failed?.Invoke(failure); });
     }
 
     private void MessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (_disposed || sender != _core || e.Source != "about:blank" || _core?.Source != e.Source) return;
+        if (_disposed || sender != _core || !_navigation.TrustedSource(e.Source, _core?.Source)) return;
         if (ShellCommand.Parse(e.WebMessageAsJson, _toolbar) is not { } command) return;
-        if (command.Action == "ready") { _ready.TrySetResult(); return; }
+        if (command.Action == "ready") { _navigation.ScriptReady(); CompleteIfReady(); return; }
         if (!_ready.Task.IsCompletedSuccessfully || !_visible) return;
         // Never start modal native work inside a WebView2 callback.
-        _ = Control.Dispatcher.InvokeAsync(() => { if (!_disposed && _visible) Command?.Invoke(command); });
+        _ = Control.Dispatcher.InvokeAsync(() => { if (!_disposed && _visible && TrustedCurrentSource()) Command?.Invoke(command); });
     }
 
     internal bool IsReady => !_disposed && _ready.Task.IsCompletedSuccessfully;
@@ -144,10 +183,10 @@ internal sealed class ShellDocument : IDisposable
     {
         const int cap = 12 * 1024 * 1024;
         if (_toolbar || _disposed || !_visible || !_ready.Task.IsCompletedSuccessfully ||
-            _core == null || _core.Source != "about:blank") return false;
+            _core == null || !TrustedCurrentSource()) return false;
         try
         {
-            // NavigateToString intentionally remains tiny. This fixed, local
+            // The local document intentionally remains small. This fixed, local
             // resource is transferred only once by the native first-run gate.
             using var stream = typeof(ShellDocument).Assembly.GetManifestResourceStream("DieCloud.resources.first-launch.mp4");
             if (stream == null || stream.Length is <= 0 or > cap) return false;
@@ -168,7 +207,7 @@ internal sealed class ShellDocument : IDisposable
         if (!_ready.Task.IsCompletedSuccessfully || _disposed || !_visible || _core == null) return;
         try
         {
-            if (_core.Source == "about:blank" && await _core.ExecuteScriptAsync(script + "true;") != "true")
+            if (!TrustedCurrentSource() || await _core.ExecuteScriptAsync(script + "true;") != "true")
                 ReportFailure();
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { ReportFailure(); }

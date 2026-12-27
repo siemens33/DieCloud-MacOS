@@ -70,6 +70,7 @@ internal static class WebViewStartupPolicy
         var sdk = discovery.Version ?? discovery.Sdk.ToString();
         var pv = discovery.Registered switch { true => "yes", false => "no", null => "?" };
         var detail = cause is null ? "renderer-exit" : $"{cause.GetType().Name} 0x{cause.HResult:X8}";
+        if (cause is ShellLoadException shell) detail += " · " + shell.Detail;
         return new(issue, guidance, $"{stage} · {process} · SDK: {sdk} · pv: {pv} · {detail}");
     }
 }

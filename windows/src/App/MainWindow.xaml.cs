@@ -280,12 +280,14 @@ public partial class MainWindow : Window
     private readonly TaskCompletionSource _welcomeFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource _cinematicFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private TaskCompletionSource _shellFailedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private async Task WaitForIntroAndWelcomeAsync(CancellationToken lifetime)
     {
-        while (_shell.Cinematic || _shell.Welcome)
+        while (!_shellFailed && (_shell.Cinematic || _shell.Welcome))
         {
-            if (_shell.Cinematic) await _cinematicFinished.Task.WaitAsync(lifetime);
-            else await _welcomeFinished.Task.WaitAsync(lifetime);
+            var next = _shell.Cinematic ? _cinematicFinished.Task : _welcomeFinished.Task;
+            await Task.WhenAny(next, _shellFailedSignal.Task).WaitAsync(lifetime);
         }
     }
     private bool _automaticUpdateScheduled;

@@ -226,6 +226,8 @@ await gate.Check(); // second scheduling request exits before the delay
 using var gateCancellation = new CancellationTokenSource();
 var abandonedGate = new UpdateGateHarness();
 var abandonedCheck = abandonedGate.Check(gateCancellation.Token);
+var failedShellGate = new UpdateGateHarness();
+var failedShellCheck = failedShellGate.Check();
 await Task.Delay(4200); // production four-second startup delay has elapsed
 Check(gate.Count == 0 && !firstCheck.IsCompleted, "update check interrupted cinematic");
 Check(migratedGate.Count == 0 && !migratedCheck.IsCompleted, "update check interrupted migrated cinematic");
@@ -237,6 +239,9 @@ Check(!gate.WelcomeSeen, "cinematic unexpectedly accepted welcome");
 gate.AdvanceIntro();
 await Task.Delay(50);
 Check(gate.Count == 0 && !firstCheck.IsCompleted, "update check interrupted welcome");
+failedShellGate.FailShell();
+await failedShellCheck.WaitAsync(TimeSpan.FromSeconds(2));
+Check(failedShellGate.Count == 1 && !failedShellGate.WelcomeSeen, "shell failure stranded the repair updater or consumed welcome");
 gateCancellation.Cancel();
 await abandonedCheck.WaitAsync(TimeSpan.FromSeconds(2));
 Check(abandonedGate.Count == 0, "cancelled waiting gate checked for updates");

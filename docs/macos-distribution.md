@@ -30,7 +30,7 @@ python3 -B scripts/prepare_macos_release.py \
 (
   set -eu
   umask 077
-  signed_dmg='/absolute/path/to/DieCloud-5.2.3-macos-universal.dmg'
+  signed_dmg='/absolute/path/to/DieCloud-5.2.4-macos-universal.dmg'
   profile='diecloud-notary'
   test -f "$signed_dmg"
   test ! -L "$signed_dmg"

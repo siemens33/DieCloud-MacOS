@@ -76,6 +76,8 @@ public class UpdateGateHarness
 {
     private readonly SettingsState _settings = new();
     private readonly ShellState _shell = new() { Welcome = true, Cinematic = true };
+    private bool _shellFailed;
+    public void FailShell() { _shellFailed = true; _shellFailedSignal.TrySetResult(); }
     private sealed class FakeUpdater
     {
         public int Count;

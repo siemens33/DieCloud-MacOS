@@ -11,11 +11,14 @@ for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
     const browser=await engine.launch({executablePath:name==='chromium'?process.env.CHROMIUM_EXECUTABLE||undefined:undefined});
     t.after(()=>browser.close());
     const page=await browser.newPage({viewport:{width:920,height:522},colorScheme:'dark',reducedMotion:'no-preference'});
-    const url='https://ident.invalid/',requests=[],errors=[];
+    const url='https://body.diecloud.invalid/index.html',requests=[],errors=[];
     await page.route(/^https?:\/\//,r=>{requests.push(r.request().url());return r.request().url()===url?r.fulfill({contentType:'text/html',body:html}):r.abort();});
     page.on('pageerror',e=>errors.push(String(e)));
     await page.addInitScript(name=>{
-      window.events=[];window.reasons=[];const bridge={postMessage:m=>{events.push(m.action);if(m.action==='cinematicDone')reasons.push(m.reason);}};
+      window.events=[];window.reasons=[];window.filmUrls=[];
+      const createBlobUrl=URL.createObjectURL.bind(URL);
+      URL.createObjectURL=blob=>{const url=createBlobUrl(blob);filmUrls.push(url);return url;};
+      const bridge={postMessage:m=>{events.push(m.action);if(m.action==='cinematicDone')reasons.push(m.reason);}};
       if(name==='webkit')Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{diecloud:bridge}}});
       else {window.chrome||={};window.chrome.webview=bridge;}
     },name);
@@ -44,6 +47,8 @@ for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
       await page.waitForFunction(()=>events.includes('cinematicDone'),undefined,{timeout:7800});
       t.diagnostic('Codec unavailable here: verified fail-open path (no playback claim).');
     }
+    const filmUrls=await page.evaluate(()=>window.filmUrls);
+    assert.ok(filmUrls.length>0&&filmUrls.every(url=>url.startsWith('blob:https://body.diecloud.invalid/')));
     assert.deepEqual(await events(),['cinematicMedia','cinematicDone']);
     assert.deepEqual(await reasons(),[canPlay?'ended':'unavailable']);
     assert.equal(await page.locator('video').getAttribute('src'),null);
