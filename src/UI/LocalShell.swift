@@ -11,10 +11,10 @@ final class LocalShell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         var actions: Set<String> {
             switch self {
             case .toolbar:
-                return ["back", "forward", "home", "reload", "commands", "toggleAdBlock",
+                return ["back", "forward", "home", "reload", "toggleAdBlock",
                         "settings", "vpn", "drag", "maximize"]
             case .panel:
-                return ["close", "set", "resetDesign", "updates", "welcomeDone", "retry", "bypass",
+                return ["close", "set", "resetDesign", "updates", "welcomeDone", "cinematicDone", "cinematicMedia", "retry", "bypass",
                         "vpn", "vpnImport", "vpnConnect", "vpnDisconnect", "vpnPing"]
             }
         }
@@ -41,6 +41,10 @@ final class LocalShell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         config.websiteDataStore = .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.preferences.isElementFullscreenEnabled = false
+        if role == .panel {
+            // The bundled local document alone may start its first-launch film.
+            config.mediaTypesRequiringUserActionForPlayback = []
+        }
         view = WKWebView(frame: .zero, configuration: config)
         super.init()
         config.userContentController.add(WeakScriptMessageHandler(target: self), name: "diecloud")
@@ -99,6 +103,25 @@ final class LocalShell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
             if (tab) window.DieCloud.open(tab);
             if (focus) window.DieCloud.focus();
             """, ["state": state, "tab": tab ?? "", "focus": focus])
+    }
+
+    func playCinematic(_ completion: @escaping (Bool) -> Void) {
+        let cap = 12 * 1024 * 1024
+        guard role == .panel, ready, view.url?.absoluteString == "about:blank",
+              let url = Bundle.main.url(forResource: "first-launch", withExtension: "mp4"),
+              let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize,
+              size > 0, size <= cap,
+              let data = try? Data(contentsOf: url), data.count == size else {
+            completion(false)
+            return
+        }
+        // Only a fixed bundle resource is read, and only on a native-gated body
+        // request. Media bytes are passed as an argument, never as executable JS.
+        view.callAsyncJavaScript("window.DieCloud.playCinematic(payload); return true;",
+                                 arguments: ["payload": data.base64EncodedString()], in: nil, in: .page) { result in
+            if case .success(let value) = result { completion(value as? Bool == true) }
+            else { completion(false) }
+        }
     }
 
     func focus() { evaluate("window.DieCloud.focus()") }

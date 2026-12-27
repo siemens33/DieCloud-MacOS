@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ClXyPVNelrkMSgkKYxJhLt6Fw56cyp+6Ri+7LxUDyAg='; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; object-src 'none'; connect-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RRuMidJ8nUTac1g/gxWtYwwKyKk/ZUsaX3uhT1dwCGM='; style-src 'unsafe-inline'; font-src data:; media-src blob:; form-action 'none'; base-uri 'none'; object-src 'none'; connect-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DieCloud</title>
   <style>@font-face {
@@ -90,16 +90,16 @@ button.quiet svg { width:16px; }
 .group button:hover:enabled,.bar button:hover { color:var(--dc-fg); }
 .group [aria-pressed=true] { color:var(--dc-good); }
 .group [data-action=settings][aria-pressed=true] { background:var(--dc-raised); color:var(--dc-fg); }
-#commands { background:var(--dc-panel); color:var(--dc-fg); width:auto; padding:0 11px; font-size:13px; border:1px solid var(--dc-line); margin-right:6px; }
-#commands:hover { background:var(--dc-raised); }
+
+
 #track { flex:1; text-align:center; font-size:12px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; color:var(--dc-muted); }
 #toolbar.loading:after { content:""; position:absolute; bottom:0; left:0; height:2px; width:27%; background:var(--dc-brand); animation:loading 1.4s ease-in-out infinite; }
 @keyframes loading { from { transform:translateX(-100%); } to { transform:translateX(370%); } }
 @media (max-width:640px) {
   #toolbar { gap:4px; }
   .group { gap:1px; }
-  #commands span { display:none; }
-  #commands { padding:0; width:34px; }
+
+
   .brand { margin-right:5px; }
 }
 @media (max-width:458px) { .brand { display:none; } }
@@ -242,6 +242,20 @@ input::placeholder { opacity:1; color:var(--dc-muted); }
 #server-pages button { width:32px; }
 #no-matches { padding:18px 12px; font-size:13px; text-align:center; }
 #server-choice { overflow-wrap:anywhere; }
+
+/* Only mounted for the first local launch; no media or network permission needed. */
+#cinematic { position:absolute; inset:0; background:#111318; overflow:hidden; }
+#cinematic-film { width:100%; height:100%; object-fit:contain; pointer-events:none; display:block; }
+#cinematic-mute { position:absolute; left:clamp(16px,3vw,38px); top:clamp(12px,3vh,28px); }
+#cinematic-mute, #cinematic-skip { min-height:38px; padding:0 12px; color:#f5f1ef;
+  background:#232028; border:1px solid #554f58; border-radius:20px; font-size:12px; }
+#cinematic-mute:hover { background:#312c33; }
+#cinematic-skip { position:absolute; right:clamp(16px,3vw,38px); top:clamp(12px,3vh,28px);
+  height:38px; padding:0 12px; color:#f5f1ef; background:#232028; border:1px solid #554f58;
+  border-radius:20px; font-size:12px; }
+#cinematic-skip:hover { background:#312c33; }
+#cinematic-skip kbd { font:500 10px var(--dc-font); color:#cbbac0; border:1px solid #5b545d;
+  border-radius:4px; padding:1px 4px; }
 </style>
 </head>
 <body>
@@ -255,12 +269,17 @@ input::placeholder { opacity:1; color:var(--dc-muted); }
     </div>
     <span id="track"></span>
     <div class="group" role="group" aria-label="Инструменты">
-      <button id="commands" data-action="commands" title="Пульт плеера"><i data-icon="controls"></i><span>Пульт</span></button>
       <button data-action="toggleAdBlock" data-icon="shield" title="Режим без рекламы"></button>
       <button data-action="vpn" data-icon="lock" title="VPN"></button>
       <button data-action="settings" data-icon="settings" title="Настройки"></button>
     </div>
   </header>
+
+  <main id="cinematic" aria-label="Заставка DieCloud" hidden>
+    <video id="cinematic-film" aria-hidden="true" playsinline preload="none" disablepictureinpicture></video>
+    <button id="cinematic-mute" type="button" aria-label="Выключить звук заставки" aria-pressed="false" title="Выключить звук заставки">Звук включён</button>
+    <button id="cinematic-skip" type="button" aria-label="Пропустить заставку">Пропустить <kbd aria-hidden="true">Esc</kbd></button>
+  </main>
 
   <main id="welcome" class="full" hidden>
     <div class="intro">
@@ -269,7 +288,7 @@ input::placeholder { opacity:1; color:var(--dc-muted); }
         <h1>Ваш SoundCloud.<br>Ваш звук.</h1>
         <p>Открывайте треки в привычной ленте и настраивайте звучание прямо в плеере.</p>
         <div class="features">
-          <div><i data-icon="controls"></i>Пульт с поиском команд</div>
+          <div><i data-icon="wave"></i>Знакомый плеер SoundCloud</div>
           <div><i data-icon="eq"></i>10 полос эквалайзера и 6 пресетов</div>
           <div><i data-icon="focus"></i>Режим фокуса без лишних панелей</div>
         </div>
@@ -647,7 +666,67 @@ input::placeholder { opacity:1; color:var(--dc-muted); }
   }
   $('connect').onclick = () => state.vpn.connected ? send('vpnDisconnect') : send('vpnConnect',{index:selected});
 
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const stage = $('cinematic'), skip = $('cinematic-skip'), mute = $('cinematic-mute'), film = $('cinematic-film');
+  let introLive=false, introURL=null, introTimer=0, motionTimer=0, mediaRequestID=0;
+  function showMute() {
+    const name=film.muted?'Включить звук заставки':'Выключить звук заставки';
+    mute.textContent=film.muted?'Звук выключен':'Звук включён';
+    mute.title=name;mute.setAttribute('aria-label',name);mute.setAttribute('aria-pressed',String(film.muted));
+  }
+  function stopIntro() {
+    introLive=false; ++mediaRequestID;
+    clearTimeout(introTimer);clearInterval(motionTimer);
+    film.pause();film.onended=film.onerror=null;
+    if (introURL) {
+      film.removeAttribute('src');film.load();URL.revokeObjectURL(introURL);introURL=null;
+    }
+  }
+  function finishIntro() {
+    if (!introLive) return;
+    stopIntro();send('cinematicDone'); // advance only to welcome, never confirm it
+  }
+  function startIntro() {
+    introLive=true;
+    if (matchMedia(motion.media).matches || document.hidden) {finishIntro();return;}
+    skip.focus({preventScroll:true});film.muted=false;showMute();mute.disabled=true;
+    // Keep an Escape/button immediately available while the bundled file is read.
+    // Avoid a stuck splash if the host, media framework or renderer fails.
+    introTimer=setTimeout(finishIntro,7500);
+    motionTimer=setInterval(()=>{if(matchMedia(motion.media).matches)finishIntro();},250);
+    send('cinematicMedia');
+  }
+  async function playCinematic(data) {
+    // No external URL, network permission, remote player bridge or persistent storage.
+    if (!introLive || introURL) return;
+    if (typeof data!=='string' || !data.length || data.length>28*1024*1024) {finishIntro();return;}
+    const id=++mediaRequestID;
+    try {
+      const decoded=atob(data),bytes=new Uint8Array(decoded.length);
+      for(let i=0;i<bytes.length;i++)bytes[i]=decoded.charCodeAt(i);
+      if(!introLive || id!==mediaRequestID)return;
+      introURL=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));
+      film.onerror=film.onended=finishIntro;
+      film.src=introURL;mute.disabled=false;
+      try { await film.play(); }
+      catch(error) {
+        if(!introLive || id!==mediaRequestID)return;
+        if(error.name!=='NotAllowedError')throw error;
+        // E.g. a WebView policy requires a gesture for audio. Don't block the picture.
+        film.muted=true;showMute();await film.play();
+      }
+    } catch (_) {if(introLive && id===mediaRequestID)finishIntro();}
+  }
+  mute.onclick=()=>{
+    if(!introLive || !introURL)return;
+    film.muted=!film.muted;showMute();
+    if(film.paused)film.play().catch(finishIntro);
+  };
+  skip.onclick=finishIntro;
+  motion.addEventListener('change',event=>{if(event.matches)finishIntro();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)finishIntro();});
   function focus() {
+    if (state.view === 'cinematic') { skip.focus(); return; }
     if (state.view === 'welcome') actionButton('welcomeDone').focus();
     else if (state.view === 'error') actionButton('retry').focus();
     else if (state.view === 'toolbar') actionButton('settings').focus();
@@ -709,9 +788,11 @@ input::placeholder { opacity:1; color:var(--dc-muted); }
     theme();
     if (view !== last) {
       $('key').value = ''; updateKey();
-      for (const id of ['toolbar','welcome','error']) $(id).hidden = view !== id;
+      if (last === 'cinematic') stopIntro();
+      for (const id of ['toolbar','cinematic','welcome','error']) $(id).hidden = view !== id;
       $('panel').hidden = !['settings','vpn'].includes(view);
       $('notice').hidden = true;
+      if (view === 'cinematic') startIntro();
       if (view === 'welcome') drawDisc();
       if (view === 'vpn') open('vpn', false);
       if (view === 'settings') open(last === 'vpn' ? 'appearance' : activeTab,false);
@@ -759,6 +840,11 @@ input::placeholder { opacity:1; color:var(--dc-muted); }
     if (e.button === 0 && !e.target.closest('button')) send(e.detail === 2 ? 'maximize' : 'drag');
   };
   document.addEventListener('keydown', e => {
+    if (state.view === 'cinematic' && ['Escape',' ','Enter'].includes(e.key)) {
+      if (e.target===mute && e.key!=='Escape') return; // let Enter/Space activate mute
+      if (!e.isComposing) { e.preventDefault(); if (!e.repeat) finishIntro(); }
+      return;
+    }
     if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat) return;
     if (!$('panel').hidden) { e.preventDefault(); actionButton('close').click(); }
     else if (state.view === 'welcome') { e.preventDefault(); send('welcomeDone'); }
@@ -766,7 +852,7 @@ input::placeholder { opacity:1; color:var(--dc-muted); }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { $('key').value = ''; updateKey(); }
   });
-  window.DieCloud = Object.freeze({render, open, focus, notify});
+  window.DieCloud = Object.freeze({render, open, focus, notify, playCinematic});
   send('ready');
 })();
 </script>

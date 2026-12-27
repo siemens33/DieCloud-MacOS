@@ -66,6 +66,15 @@ private struct Failure: Error, CustomStringConvertible {
     try require(DefaultsKey.hasSeenWelcome(defaults) && model.accent == "blue" && model.appearance == .dark &&
                 !model.value(for:"theme") && abs(model.volume-0.35)<0.001 && model.equalizerBands[0]==2,
                 "Pre-5.2 preferences were lost")
+    try require(!DefaultsKey.claimCinematic(defaults, reduceMotion: false), "Upgrade must not replay cinematic")
+    defaults.removeObject(forKey:"DieCloudeWelcomeV50Shown")
+    try require(DefaultsKey.claimCinematic(defaults, reduceMotion: false), "Fresh cinematic must be available")
+    try require(!DefaultsKey.hasSeenWelcome(defaults) && !DefaultsKey.claimCinematic(defaults, reduceMotion: false),
+                "Cinematic must be reserved without completing the welcome")
+    defaults.removeObject(forKey:DefaultsKey.cinematic)
+    try require(!DefaultsKey.claimCinematic(defaults, reduceMotion: true) &&
+                defaults.bool(forKey:DefaultsKey.cinematic) && !DefaultsKey.hasSeenWelcome(defaults),
+                "Reduced motion should consume only the cinematic")
     // In-memory round trip only: do not open the user's Keychain or installed VPN data.
     let server = VPNServer(name:"Local",scheme:"socks",host:"127.0.0.1",port:18080,rawURI:"socks://127.0.0.1:18080")
     let profile = VPNProfile(key:"local-test-only",servers:[server],selectedURI:server.rawURI)
@@ -75,8 +84,75 @@ private struct Failure: Error, CustomStringConvertible {
     try require(restored.key==profile.key && restored.servers==profile.servers && restored.selectedIndex==0,"VPN profile round-trip")
     print("PASS isolated 5.0.x settings/welcome migration and synthetic VPN profile encode/decode (no real Keychain access)")
 }
+@MainActor private func updateOfferFixture() throws {
+    let repository = UpdateRepository(owner:"siemens33", name:"DieCloud-MacOS")!
+    let current = UpdateVersion("5.2.0")!, next = UpdateVersion("5.2.1")!
+    let name = "DieCloud-5.2.1-macos-universal.dmg"
+    let url = URL(string:repository.downloadAddress(tag:"v5.2.1", asset:name))!
+    let manifest = URL(string:repository.downloadAddress(tag:"v5.2.1", asset:"SHA256SUMS.txt"))!
+    func package(_ checksum: URL?) -> UpdateReleasePolicy.Package {
+        .init(version:next, assetName:name, url:url,
+              notes:"Новая версия\r\n\t<iframe>не HTML</iframe>\u{202e}" + String(repeating:"я", count:9000),
+              assetBytes:3, manifestURL:checksum)
+    }
+    let missing = UpdateOfferDialog(current:current, package:package(nil), repository:repository)
+    try require(!missing.downloadButton.isEnabled, "Update without a verified manifest could download")
+    let wrong = URL(string:repository.downloadAddress(tag:"v5.3.0", asset:"SHA256SUMS.txt"))!
+    try require(!VerifiedUpdateDownload.canDownload(package(wrong), repository:repository), "Cross-tag manifest accepted")
+    let offer = UpdateOfferDialog(current:current, package:package(manifest), repository:repository)
+    try require(offer.downloadButton.isEnabled && offer.panel.defaultButtonCell === offer.laterButton.cell &&
+                offer.panel.initialFirstResponder === offer.laterButton, "Unsafe default action or disabled valid update")
+    try require(offer.notesView.isSelectable && !offer.notesView.isEditable && !offer.notesView.isRichText &&
+                offer.notesView.string.contains("<iframe>не HTML</iframe>") && !offer.notesView.string.contains("\u{202e}") &&
+                offer.notesView.string.contains("Заметки сокращены"), "Release note text not bounded/inert")
+    if let root = offer.panel.contentView {
+        func checkControls() throws {
+            root.layoutSubtreeIfNeeded()
+            for button in [offer.downloadButton, offer.laterButton, offer.skipButton] {
+                let frame = button.convert(button.bounds, to:root)
+                try require(frame.width > 0 && frame.height > 0 && root.bounds.insetBy(dx:-1, dy:-1).contains(frame),
+                            "Update dialog button clipped: \(button.title)")
+            }
+        }
+        try checkControls()
+        offer.setDownloading()
+        offer.show(.downloading(1,3))
+        try require(!offer.downloadButton.isEnabled && offer.laterButton.title == "Отмена", "Transfer cancel action not available")
+        try checkControls()
+        offer.readyToOpen()
+        try require(offer.downloadButton.title == "Открыть проверенный DMG" && offer.downloadButton.isEnabled,
+                    "No explicit verified-package open action")
+        try checkControls()
+        offer.panel.setContentSize(NSSize(width:560,height:495))
+        try checkControls()
+    } else { throw Failure("No native update panel content") }
+
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("diecloud-update-fixture-"+UUID().uuidString)
+    try FileManager.default.createDirectory(at:folder, withIntermediateDirectories:false)
+    defer { try? FileManager.default.removeItem(at:folder) }
+    let file = folder.appendingPathComponent("synthetic.dmg")
+    try Data("abc".utf8).write(to:file)
+    let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    try VerifiedUpdateDownload.verify(file:file, bytes:3, checksum:digest)
+    do {
+        try VerifiedUpdateDownload.verify(file:file, bytes:4, checksum:digest)
+        throw Failure("Wrong byte count accepted")
+    } catch VerifiedUpdateDownload.Failure.sizeMismatch { }
+    try Data("abd".utf8).write(to:file)
+    do {
+        try VerifiedUpdateDownload.verify(file:file, bytes:3, checksum:digest)
+        throw Failure("Tampered package accepted")
+    } catch VerifiedUpdateDownload.Failure.digestMismatch { }
+    do {
+        try VerifiedUpdateDownload.verify(file:file, bytes:3, checksum:digest, cancelled:{ true })
+        throw Failure("Cancellation ignored")
+    } catch VerifiedUpdateDownload.Failure.cancelled { }
+    print("PASS native update offer layout, safe defaults, bounded inert notes, verified bytes and cancellation (no network or installer)")
+}
+
 @MainActor private func exercise(started: TimeInterval) async throws {
     try legacyProfile()
+    try updateOfferFixture()
     try await eventually("real NSWindow") { mainWindow() != nil }
     guard let window = mainWindow() else { throw Failure("No window") }
     // Real NSWindow and web content; don't occupy the user's desktop.
@@ -85,7 +161,15 @@ private struct Failure: Error, CustomStringConvertible {
     let player = try web(window, "player")
     try require([toolbar,panel,player].allSatisfy { !$0.configuration.websiteDataStore.isPersistent },
                 "Smoke would access a persistent WebKit data store")
+    try await waitDOM(panel, "intro or welcome", """
+        document.getElementById('cinematic')?.hidden === false || document.getElementById('welcome')?.hidden === false
+        """)
+    if (try await panel.evaluateJavaScript("document.getElementById('cinematic')?.hidden === false") as? Bool) == true {
+        try await action(panel, "document.getElementById('cinematic-skip').click()")
+    }
     try await waitDOM(panel, "welcome", "document.getElementById('welcome')?.hidden === false")
+    try require(Profile.defaults.bool(forKey: DefaultsKey.cinematic) && !DefaultsKey.hasSeenWelcome(Profile.defaults),
+                "Cinematic dismissal must not complete welcome")
     try await waitDOM(toolbar, "real toolbar", "document.getElementById('toolbar')?.hidden === false")
     if ProcessInfo.processInfo.environment["DIECLOUD_UI_SNAPSHOTS"] != nil {
         window.setContentSize(NSSize(width:1100,height:732))
@@ -104,7 +188,7 @@ private struct Failure: Error, CustomStringConvertible {
                       "!document.getElementById('error').hidden && !document.querySelector('[data-action=bypass]').hidden")
     try require(DefaultsKey.hasSeenWelcome(Profile.defaults) && player.url == nil, "Welcome or protected startup did not persist")
     try await action(panel, "document.querySelector('[data-action=bypass]').click()")
-    try await waitDOM(player, "file-only player after bypass", "typeof window.__diecloude?.openCommands === 'function'")
+    try await waitDOM(player, "file-only player after bypass", "typeof window.__diecloude?.togglePlay === 'function'")
     try require(player.url?.standardizedFileURL == AppConfig.homeURL.standardizedFileURL && panel.isHidden,
                 "Bypass did not open only the fixture")
     print("PASS unavailable saved VPN shows an error; playback withheld until explicit direct choice (fixture only)")
@@ -162,15 +246,16 @@ private struct Failure: Error, CustomStringConvertible {
     try await eventually("panel closes and player expands") {
         panel.isHidden && abs(player.frame.width - window.contentView!.bounds.width)<2
     }
-    try await action(toolbar,"document.querySelector('[data-action=commands]').click()")
-    try await waitDOM(player, "toolbar command opens real player desk", "document.getElementById('dc-player-commands')?.open")
-    try await capture(player,"native-player-desk")
-    try await action(player, "window.__diecloude.closeCommands()")
+    try require(try await toolbar.evaluateJavaScript("!document.querySelector('[data-action=commands]')") as? Bool == true,
+                "Removed desk button is still present")
+    try require(try await player.evaluateJavaScript("typeof window.__diecloude?.openCommands === 'undefined' && !document.getElementById('dc-player-commands')") as? Bool == true,
+                "Removed desk is still installed")
+    try await capture(player,"native-player")
     try require(try await player.evaluateJavaScript("typeof window.webkit?.messageHandlers?.diecloud === 'undefined'") as? Bool == true,
                 "Local shell handler leaked into player")
     try require(try await toolbar.evaluateJavaScript("typeof window.webkit?.messageHandlers?.diecloudeBridge === 'undefined'") as? Bool == true,
                 "Player handler leaked into local UI")
-    print("PASS VPN presentation, close/expand, shared player desk and isolation of native message handlers")
+    print("PASS VPN presentation, close/expand, native player and isolation of native message handlers")
     print("PASS macOS AppKit/WKWebView acceptance; isolated preferences, local fixture, no live playback or physical media keys")
 }
 MainActor.assumeIsolated {

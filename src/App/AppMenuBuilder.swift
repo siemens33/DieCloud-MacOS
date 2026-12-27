@@ -25,12 +25,6 @@ enum AppMenuBuilder {
         // чтобы не перехватывать пробел во время набора поискового запроса.
         let playerItem = NSMenuItem()
         let playerMenu = NSMenu(title: "Плеер")
-        let commands = NSMenuItem(title: "Пульт плеера…", action: #selector(AppDelegate.openPlayerCommands(_:)), keyEquivalent: "p")
-        commands.keyEquivalentModifierMask = [.command, .shift]
-        commands.target = target
-        playerMenu.addItem(commands)
-        playerMenu.addItem(.separator())
-
         let togglePlay = NSMenuItem(title: "Пауза / Воспроизведение (Space)", action: #selector(AppDelegate.playerTogglePlay(_:)), keyEquivalent: " ")
         togglePlay.keyEquivalentModifierMask = .option
         togglePlay.target = target

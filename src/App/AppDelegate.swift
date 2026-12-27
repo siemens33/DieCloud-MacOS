@@ -13,6 +13,9 @@ import WebKit
     private var webRight: NSLayoutConstraint!
     private var panelOpen = false
     private var welcome = !DefaultsKey.hasSeenWelcome(Profile.defaults)
+    private var cinematic = false
+    private var cinematicTimeoutStarted = false
+    private var cinematicMediaSent = false
     private var error = ""
     private var blockedRoute = false
     private var engineError = false
@@ -28,7 +31,9 @@ import WebKit
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = AppMenuBuilder.buildMainMenu(target: self)
+        cinematic = DefaultsKey.claimCinematic(Profile.defaults, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         buildWindow()
+        updateManager.presentationAllowed = { [weak self] in self?.welcome == false && self?.cinematic == false }
         installKeyboardMonitor()
         wireServices()
         configure(toolbar)
@@ -194,8 +199,9 @@ import WebKit
     private func configure(_ shell: LocalShell) {
         shell.onReady = { [weak self] in self?.render(focus: true) }
         shell.onAction = { [weak self] action, body in self?.handle(action, body) }
-        shell.onFailure = { [weak self] in
+        shell.onFailure = { [weak self, weak shell] in
             guard let self, self.window.attachedSheet == nil else { return }
+            if shell?.role == .panel { self.cinematic = false }
             let alert = NSAlert()
             alert.messageText = "Не удалось открыть интерфейс DieCloud"
             alert.informativeText = "Перезапустите приложение. Если ошибка повторится, переустановите DieCloud."
@@ -222,6 +228,7 @@ import WebKit
 
     private var panelView: String? {
         if panelOpen { return "settings" }
+        if cinematic { return "cinematic" }
         if welcome { return "welcome" }
         if !error.isEmpty { return "error" }
         return nil
@@ -241,6 +248,7 @@ import WebKit
     }
 
     private func setPanelOpen(_ value: Bool, tab: String? = nil) {
+        guard !value || !welcome else { return }
         panelOpen = value
         pendingTab = tab
         if value { vpn.prepare() }
@@ -265,12 +273,23 @@ import WebKit
     private func render(focus: Bool = false) {
         renderToolbar()
         guard let panelView, let panel, panel.ready else { return }
+        if cinematic && !cinematicTimeoutStarted {
+            cinematicTimeoutStarted = true
+            // Native fallback if the content process stalls or JS cannot end the intro.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in self?.completeCinematic() }
+        }
         panel.render([
             "view": panelView, "version": AppConfig.version, "panelOpen": panelOpen, "engineError": engineError,
             "settings": settings.shellValues, "vpn": vpn.values(includeServers: panelOpen),
             "error": error, "canBypass": blockedRoute && !vpn.busy
         ], tab: pendingTab, focus: focus)
         pendingTab = nil
+    }
+
+    private func completeCinematic() {
+        guard cinematic else { return }
+        cinematic = false
+        showPanelIfNeeded()
     }
 
     private func notify(_ message: String) {
@@ -285,7 +304,6 @@ import WebKit
         case "forward": goForward(nil)
         case "home": loadHome(nil)
         case "reload": reloadPage(nil)
-        case "commands": openPlayerCommands(nil)
         case "toggleAdBlock": toggleAdBlockFromMenu(nil)
         case "settings": toggleInfoPanel(nil)
         case "vpn": setPanelOpen(true, tab: "vpn")
@@ -300,11 +318,21 @@ import WebKit
             render()
             panel?.notify("Оформление сброшено")
         case "updates": checkForUpdates(nil)
+        case "cinematicMedia":
+            guard body.count == 1, cinematic, !cinematicMediaSent, let panel else { return }
+            cinematicMediaSent = true
+            panel.playCinematic { [weak self] success in
+                if !success { self?.completeCinematic() }
+            }
+        case "cinematicDone":
+            guard body.count == 1 else { return }
+            completeCinematic()
         case "welcomeDone":
-            guard welcome else { return }
+            guard welcome, !cinematic else { return }
             Profile.defaults.set(true, forKey: DefaultsKey.welcome)
             welcome = false
             showPanelIfNeeded()
+            updateManager.flushPendingPresentation()
         case "retry": reloadPage(nil)
         case "bypass":
             guard blockedRoute, !vpn.busy, !vpn.connected, !error.isEmpty else { return }
@@ -383,7 +411,11 @@ import WebKit
             case 53 where self.panelOpen:
                 self.setPanelOpen(false)
             case 53 where self.welcome:
-                self.handle("welcomeDone", [:])
+                // Holding Escape must not skip the intro and dismiss the welcome.
+                if !event.isARepeat {
+                    if self.cinematic { self.completeCinematic() }
+                    else { self.handle("welcomeDone", [:]) }
+                }
             case 97:
                 let focused = self.window.firstResponder as? NSView
                 if focused?.isDescendant(of: self.toolbar.view) == true {
@@ -438,17 +470,6 @@ import WebKit
             }
         }
         return true
-    }
-
-    @objc func openPlayerCommands(_ sender: Any?) {
-        guard !blockedRoute, error.isEmpty, AppConfig.isSoundCloudPage(webView.url) else {
-            notify("Пульт будет доступен после загрузки SoundCloud.")
-            return
-        }
-        if welcome { handle("welcomeDone", [:]) }
-        if panelOpen { setPanelOpen(false) }
-        window.makeFirstResponder(webView)
-        webView.performPlayerAction("window.__diecloude?.openCommands?.()")
     }
 
     @objc func playerTogglePlay(_ sender: Any?) {

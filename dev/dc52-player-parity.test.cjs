@@ -28,31 +28,27 @@ test('player parity: two engines at the same native-fixture dimensions', {timeou
       const p=await c.newPage(),errors=[];
       p.on('pageerror',err=>errors.push(String(err)));
       await p.goto(url);
-      await p.waitForFunction(()=>window.__diecloude?.openCommands);
+      await p.waitForFunction(()=>window.__diecloude?.togglePlay);
       await p.evaluate(()=>document.fonts.ready);
-      assert.equal(await p.evaluate(()=>window.__diecloude.openCommands()),true);
-      const desk=p.getByRole('dialog',{name:'Команды плеера'});
-      assert.ok(await desk.isVisible());
-      assert.match(await desk.locator('.dc-desk-trackname').innerText(),/Сторона тишины/);
-      const box=await desk.boundingBox();
-      assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=1120&&box.y+box.height<=668);
+      assert.equal(await p.evaluate(()=>typeof window.__diecloude.openCommands),'undefined');
+      assert.equal(await p.locator('#dc-player-commands').count(),0);
       const dock=await p.locator('[data-dc-playerbar]').boundingBox();
       assert.ok(Math.abs(dock.y+dock.height-668)<1);
-      const actions=await desk.locator('[data-dc-action]').evaluateAll(nodes=>nodes.map(n=>n.dataset.dcAction));
-      geometry[name]={box,dock,actions};
+      const actions=await p.locator('[data-dc-playerbar] [data-event]').evaluateAll(nodes=>nodes.map(n=>n.dataset.event));
+      geometry[name]={dock,actions};
       if(captures){
         fs.mkdirSync(captures,{recursive:true});
         await p.screenshot({path:path.join(captures,name+'-player-1120x668.png')});
       }
-      await desk.getByRole('searchbox').press('Escape');
-      assert.equal(await desk.isVisible(),false);
+      await p.locator('[data-event=play]').click();
+      assert.deepEqual(await p.evaluate(()=>fixtureEvents),['play']);
       assert.deepEqual(errors,[]);
       assert.deepEqual([...new Set(requests)],[url]);
     });
   }
   await t.test('both engines expose identical actions and matching geometry',()=>{
     assert.deepEqual(geometry.chromium.actions,geometry.webkit.actions);
-    for(const element of ['box','dock']) for(const prop of ['x','y','width','height'])
+    for(const element of ['dock']) for(const prop of ['x','y','width','height'])
       assert.ok(Math.abs(geometry.chromium[element][prop]-geometry.webkit[element][prop])<=8,
         element+'.'+prop+' geometry '+JSON.stringify(geometry));
   });

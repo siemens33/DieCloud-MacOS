@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
       - name: Test macOS update selection offline
         run: |
-          swiftc src/Services/UpdateReleasePolicy.swift tests/updater/main.swift -o "$RUNNER_TEMP/diecloud-updater-tests"
+          swiftc src/Services/UpdateReleasePolicy.swift src/Services/UpdateDownloadPolicy.swift tests/updater/main.swift -o "$RUNNER_TEMP/diecloud-updater-tests"
           "$RUNNER_TEMP/diecloud-updater-tests"
       - name: Test macOS Discord link policy offline
         run: |
@@ -100,6 +100,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet run --project tests/updater/DotNetTests.csproj
+          dotnet run --project tests/windows-update-download/TransferChecks.csproj
           if ($LASTEXITCODE -ne 0) { throw 'Updater checks failed.' }
           dotnet run --project tests/windows-core/SettingsChecks.csproj
           if ($LASTEXITCODE -ne 0) { throw 'Settings checks failed.' }

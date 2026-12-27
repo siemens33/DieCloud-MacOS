@@ -82,6 +82,51 @@ catch (JsonException) { count++; }
 
 Console.WriteLine($".NET updater: {count} checks passed.");
 
+using (var downloads = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "download-fixtures.json"))))
+{
+    var suites = downloads.RootElement;
+    int passed = 0;
+    foreach (var item in suites.GetProperty("manifests").EnumerateArray())
+    {
+        var actual = UpdateDownloadPolicy.Checksum(Encoding.UTF8.GetBytes(item.GetProperty("manifest").GetString()!),
+            item.GetProperty("asset").GetString()!);
+        Check(actual == item.GetProperty("expected").GetString(), item.GetProperty("name").GetString()!);
+        passed++;
+    }
+    foreach (var item in suites.GetProperty("urls").EnumerateArray())
+    {
+        string address = item.GetProperty("url").GetString()!;
+        bool allowed = Uri.TryCreate(address, UriKind.Absolute, out var uri) && UpdateDownloadPolicy.AllowedUrl(uri);
+        Check(allowed == item.GetProperty("expected").GetBoolean(), address);
+        passed++;
+    }
+    foreach (var item in suites.GetProperty("sizes").EnumerateArray())
+    {
+        Check(UpdateDownloadPolicy.AssetSizeIsValid(item.GetProperty("bytes").GetInt64()) == item.GetProperty("expected").GetBoolean(), "Asset size");
+        passed++;
+    }
+    foreach (var item in suites.GetProperty("binding").EnumerateArray())
+    {
+        foreach (var arch in new[]{UpdateArchitecture.X64, UpdateArchitecture.Arm64})
+        {
+            var json=Encoding.UTF8.GetBytes(item.GetProperty("releases").GetRawText());
+            var selected=UpdateReleasePolicy.Select(json, new UpdateVersion(5,2,0), arch);
+            var expected=item.GetProperty("available").GetBoolean();
+            var name=item.GetProperty("name").GetString()!;
+            Check((selected.Status==UpdateStatus.Available)==expected,name);
+            if(expected)
+            {
+                Check(selected.Package?.AssetBytes==333,name);
+                Check(selected.Package?.ManifestUrl?.AbsoluteUri ==
+                      (item.GetProperty("manifest").GetBoolean() ? baseUrl+"v5.2.1/SHA256SUMS.txt" : null),name);
+            }
+            passed++;
+        }
+    }
+    Check(UpdateDownloadPolicy.Checksum(new byte[UpdateDownloadPolicy.ManifestLimit+1], "test") == null, "Bounded manifest");
+    Console.WriteLine($".NET download policy: {passed+1} checks passed.");
+}
+
 static void Check(bool success, string message)
 {
     if (!success) throw new InvalidOperationException(message);

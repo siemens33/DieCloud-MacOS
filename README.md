@@ -1,50 +1,49 @@
 <div align="center"><img src="resources/DieCloudeIcon.png" alt="" width="68">
 
-## DieCloud 5.2 для macOS и Windows
+## DieCloud 5.2.1 для macOS и Windows
 
-**SoundCloud в отдельном окне. Плеер, эквалайзер и команды под рукой.**
+**SoundCloud в отдельном окне. Плеер, эквалайзер и единый интерфейс.**
 
-![Релиз 5.2.0](https://img.shields.io/badge/release-5.2.0-35776c?style=flat-square) ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-525963?style=flat-square) ![Windows x64 и ARM64](https://img.shields.io/badge/Windows-x64%20%2F%20ARM64-525963?style=flat-square)
+![DieCloud 5.2.1](https://img.shields.io/badge/DieCloud-5.2.1-c86648?style=flat-square) ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-525963?style=flat-square) ![Windows x64 и ARM64](https://img.shields.io/badge/Windows-x64%20%2F%20ARM64-525963?style=flat-square)
 
 [Скачать](#download) · [Интерфейс](#interface) · [Собрать из исходников](#build) · [Проверки](#checks)
 
 </div>
 
-![Экран приветствия DieCloud на macOS: тёмная тема, оранжевая звуковая волна и кнопка «Начать слушать».](docs/screenshots/welcome-macos.png)
+![Заставка первого запуска: знак DieCloud и элементы управления просмотром.](docs/screenshots/first-launch-5.2.1.jpg)
 
 <a id="download"></a>
 
 ### Скачать
 
-**[DieCloud 5.2.0](https://github.com/siemens33/DieCloud-MacOS/releases/tag/v5.2.0)** доступен для macOS и Windows. Выберите пакет для своей системы или [соберите приложение из исходников](#build).
+[**Последний публичный выпуск**](https://github.com/siemens33/DieCloud-MacOS/releases/latest) · [все версии](https://github.com/siemens33/DieCloud-MacOS/releases).
 
-| Система | Установщик 5.2.0 | Без установки |
+| Система | Файл в релизе 5.2.1 | Без установки |
 | :--- | :--- | :--- |
-| macOS 14+ · Apple Silicon и Intel | [DieCloud-5.2.0-macos-universal.dmg](https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.0/DieCloud-5.2.0-macos-universal.dmg) | — |
-| Windows · x64 | [DieCloud-5.2.0-Setup-x64.exe](https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.0/DieCloud-5.2.0-Setup-x64.exe) | [DieCloud-5.2.0-windows-x64.zip](https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.0/DieCloud-5.2.0-windows-x64.zip) |
-| Windows · ARM64 | [DieCloud-5.2.0-Setup-arm64.exe](https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.0/DieCloud-5.2.0-Setup-arm64.exe) | [DieCloud-5.2.0-windows-arm64.zip](https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.2.0/DieCloud-5.2.0-windows-arm64.zip) |
+| macOS 14+ · Apple Silicon и Intel | `DieCloud-5.2.1-macos-universal.dmg` | — |
+| Windows · x64 | `DieCloud-5.2.1-Setup-x64.exe` | `DieCloud-5.2.1-windows-x64.zip` |
+| Windows · ARM64 | `DieCloud-5.2.1-Setup-arm64.exe` | `DieCloud-5.2.1-windows-arm64.zip` |
 
-На **Mac** откройте DMG и перетащите приложение в «Программы». У локального образа 5.2.0 подпись ad-hoc: это не подпись Developer ID, и образ не нотариализован Apple. Если macOS блокирует запуск, не отключайте Gatekeeper. [О подписи и распространении](docs/macos-distribution.md).
+На **Mac** откройте DMG и перетащите приложение в «Программы». Локальная сборка по умолчанию использует подпись ad-hoc, а не Developer ID. Если macOS блокирует запуск, не отключайте Gatekeeper. [О подписи и распространении](docs/macos-distribution.md).
 
 На **Windows** выберите файл для своей архитектуры. ZIP распакуйте целиком и запустите `DieCloud.exe` из распакованной папки. В пакет включена .NET, но нужен установленный [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download). Нативный запуск и обновление на Windows ещё не проверены.
 
 <a id="interface"></a>
 
-### Интерфейс 5.2
+### Интерфейс 5.2.1
 
-- **Пульт плеера.** Нажмите <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>P</kbd> на Mac или <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> на Windows. В пульте видны текущий трек и позиция; там же можно найти команду или перемотать на 10 секунд, если источник поддерживает перемотку.
-- **Свой звук.** Вкладка «Звук» объединяет десять полос эквалайзера, пресеты и нормализацию громкости. Обработка работает, когда поток доступен для Web Audio.
+- **Кинематографическое знакомство.** При первом запуске появляется короткая оригинальная 3D-заставка с чёрно-серебристым знаком Dc и звуковыми эффектами без музыки. Её можно сразу пропустить или выключить звук; при системном сокращении движений видео не запускается. У пользователей, уже прошедших приветствие, заставка не повторяется.
+- **Новое окно обновления.** При появлении нового выпуска DieCloud показывает текущую и доступную версию, заметки и подходящий файл. С версии 5.2.1 можно загрузить пакет прямо в приложении, следить за прогрессом и отменить загрузку. Перед открытием файла проверяются размер и SHA-256; автоматической установки нет. Переход с 5.2.0 на 5.2.1 выполняется через прежнее окно с загрузкой в браузере.
+- **Свой звук.** Вкладка «Звук» объединяет десять полос эквалайзера, пресеты и нормализацию громкости. Обработка работает, когда поток доступен для Web Audio. Отдельный нестабильный пульт удалён; обычные элементы плеера SoundCloud и медиаклавиши сохранены.
 - **Одни и те же настройки на обеих системах.** Приветствие, панель управления, настройки и ошибки используют одну локальную оболочку со шрифтом Onest. Светлая, тёмная и системная темы меняют её целиком; кнопки системного окна остаются родными для каждой ОС.
 - **VPN по выбору.** Свои серверы можно искать и выбирать в настройках. Ключи и серверы не входят в комплект. При сбое защищённого маршрута приложение не переходит незаметно на прямое соединение.
 
 <details>
-<summary><b>Посмотреть пульт и эквалайзер</b></summary>
+<summary><b>Посмотреть эквалайзер</b></summary>
 
-| Пульт плеера | Вкладка «Звук» |
-| :--- | :--- |
-| ![Открытый пульт с текущим тестовым треком и поиском команд.](docs/screenshots/player-desk-macos.png) | ![Панель звука с десятиполосным эквалайзером и пресетами.](docs/screenshots/sound-macos.png) |
+![Панель звука с десятиполосным эквалайзером и пресетами.](docs/screenshots/sound-macos.png)
 
-Снимки сделаны в нативном WKWebView на Mac с локальными тестовыми данными, без входа в аккаунт SoundCloud.
+Снимок версии 5.2.0 сделан в нативном WKWebView на Mac с локальными тестовыми данными, без входа в аккаунт SoundCloud.
 
 </details>
 
@@ -60,7 +59,7 @@
 /bin/zsh package-dmg.sh --reveal
 ```
 
-Результат: `build/DieCloud-5.2.0-macos-universal.dmg`.
+Результат: `build/DieCloud-5.2.1-macos-universal.dmg`.
 
 **Windows.** Нужны PowerShell 7, .NET 10 SDK, Python 3.10+ и Inno Setup 6.3+. Выполните строку для нужной архитектуры:
 
@@ -81,15 +80,11 @@ zsh 'scripts/Опубликовать обновление.command'
 
 <a id="checks"></a>
 
-### Что проверено
+### Проверки
 
-| Уровень | Результат |
-| :--- | :--- |
-| Оболочка и плеер | **48 из 48** офлайн-проверок прошли. [Сравнение пульта](docs/screenshots/player-engine-comparison.png): Chromium, Playwright WebKit и нативный WKWebView показывают одно тестовое состояние. Chromium здесь не заменяет Windows. |
-| macOS | На Mac с Apple Silicon запущено нативное приложение, проверены управление, сохранение настроек и плеер с локальным аудио. В DMG проверены подпись, версия и обе архитектуры. На Intel запуск не проверялся. |
-| Windows | Собраны Setup и ZIP для x64 и ARM64. Прошли **175 контрактных проверок**, но установка, обновление и нативное окно WPF/WebView2 на реальной Windows ещё не проверены. |
+[Проверки 5.2.1](docs/QA-5.2.1.md): все 44 браузерные проверки прошли, включая воспроизведение фильма в Chromium и WebKit; пройдены 29 тестов упаковки, 55 проверок старого механизма обнаружения обновлений, 68 контрактных проверок новой загрузки и 60 проверок загрузчика Windows с имитацией сети. Это не проверка фактической установки на все устройства.
 
-[Отчёт и воспроизводимые проверки](docs/QA-5.2.md) · [Что изменилось в 5.2](RELEASE_NOTES.md) · [История версий](CHANGELOG.md)
+[Исторический отчёт по 5.2.0](docs/QA-5.2.md) · [Что изменилось в 5.2.1](RELEASE_NOTES.md) · [История версий](CHANGELOG.md)
 
 ### О проекте
 

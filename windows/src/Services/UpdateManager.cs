@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -84,26 +83,13 @@ public sealed class UpdateManager
 
             var json = await response.Content.ReadAsByteArrayAsync(cancellationToken);
             if (!CanPresent()) return;
-            var selection = UpdateReleasePolicy.Select(json, current, architecture);
+            var selection = await Task.Run(() => UpdateReleasePolicy.Select(json, current, architecture), cancellationToken);
+            if (!CanPresent()) return;
             if (selection.Package is { } package)
             {
-                var notes = package.Notes.Trim();
-                var message = $"Доступна DieCloud {package.Version.DisplayVersion}. Установлена версия {current.DisplayVersion}.\n\n" +
-                              $"Пакет для Windows: {package.AssetName}.\n\n" +
-                              (notes.Length == 0 ? "" : Truncate(notes, 600) + "\n\n") +
-                              "Скачать в браузере?";
-                if (MessageBox.Show(owner, message, "Обновление DieCloud", MessageBoxButton.YesNo,
-                    MessageBoxImage.Information, MessageBoxResult.No) == MessageBoxResult.Yes && CanPresent())
-                {
-                    try
-                    {
-                        Process.Start(new ProcessStartInfo { FileName = package.Url.AbsoluteUri, UseShellExecute = true });
-                    }
-                    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-                    {
-                        ShowMessage(owner, "Не удалось открыть браузер", "Открой страницу релизов DieCloud и скачай указанный пакет.");
-                    }
-                }
+                // Keep _checking true during the modal: repeated timer/menu requests
+                // cannot race the active offer or start a second download.
+                new DieCloud.UpdateOfferWindow(owner, current, package, cancellationToken).ShowDialog();
             }
             else if (_requestedDetails)
             {
@@ -128,7 +114,4 @@ public sealed class UpdateManager
 
     private static void ShowMessage(Window owner, string title, string message) =>
         MessageBox.Show(owner, message, title, MessageBoxButton.OK, MessageBoxImage.Information);
-
-    private static string Truncate(string text, int limit) =>
-        text.Length <= limit ? text : text[..limit] + "…";
 }

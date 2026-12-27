@@ -3,6 +3,8 @@ import AppKit
 enum NativeTheme {
     static let canvas = adaptive(light: 0xF7F8FA, dark: 0x111318)
     static let divider = adaptive(light: 0xE3E5EA, dark: 0x282B32)
+    static let card = adaptive(light: 0xFFFFFF, dark: 0x1B1E25)
+    static let brand = adaptive(light: 0xC64018, dark: 0xFF744E)
 
     private static func adaptive(light: UInt32, dark: UInt32) -> NSColor {
         NSColor(name: nil) { appearance in

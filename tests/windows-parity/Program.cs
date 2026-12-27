@@ -158,7 +158,12 @@ Check(app.OpenCount == 3 && app.Xray.DirectCount == 1 && !app.ToolbarReportsConn
     "one-time explicit bypass did not restore the loopback route or changed autoconnect");
 Console.WriteLine("PASS explicit bypass restores playback without clearing the saved protection choice");
 
-var shell = new ShellState { Welcome = true };
+var shell = new ShellState { Welcome = true, Cinematic = true };
+Check(!shell.ShowPanel(true) && shell.HidePlayer && shell.Body == "cinematic", "intro should precede welcome and settings");
+Check(shell.ClaimCinematicMedia() && !shell.ClaimCinematicMedia(), "first-run media must only be sent once");
+shell.ShowError("held during intro", true);
+Check(shell.CompleteCinematic() && !shell.CompleteCinematic() && !shell.ClaimCinematicMedia() && shell.Welcome &&
+      shell.Body == "welcome" && shell.CanBypass && shell.HidePlayer, "cinematic completion discarded welcome or startup hold");
 Check(!shell.ShowPanel(true) && shell.HidePlayer && shell.Body == "welcome", "initial view should precede settings");
 shell.Welcome = false;
 shell.ShowError("hold", true);
@@ -174,6 +179,14 @@ Check(ShellCommand.Parse("""{"action":"settings"}""", toolbar:true) != null &&
       ShellCommand.Parse("""{"action":"set","key":"theme","value":false}""", toolbar:true) == null &&
       ShellCommand.Parse("""{"action":"vpnConnect","index":-1}""", toolbar:false) == null &&
       ShellCommand.Parse("""{"action":"updates","extra":0}""", toolbar:false) == null, "unexpected shell command");
+Check(ShellCommand.Parse("""{"action":"cinematicDone"}""", toolbar:false) != null &&
+      ShellCommand.Parse("""{"action":"cinematicDone"}""", toolbar:true) == null &&
+      ShellCommand.Parse("""{"action":"cinematicDone","extra":0}""", toolbar:false) == null, "cinematic bridge command escaped allowlist");
+Check(ShellCommand.Parse("""{"action":"cinematicMedia"}""", toolbar:false) != null &&
+      ShellCommand.Parse("""{"action":"cinematicMedia"}""", toolbar:true) == null &&
+      ShellCommand.Parse("""{"action":"cinematicMedia","url":"file:///tmp/test"}""", toolbar:false) == null, "cinematic media bridge must accept no path or payload");
+Check(ShellCommand.Parse("""{"action":"commands"}""", toolbar:true) == null &&
+      ShellCommand.Parse("""{"action":"commands"}""", toolbar:false) == null, "retired desk command must be rejected on both surfaces");
 var valid = ShellCommand.Parse("""{"action":"set","key":"theme","value":false}""", toolbar:false);
 Check(valid?.TryApply(state) == true && !state.Theme, "valid preference rejected");
 var invalid = ShellCommand.Parse("""{"action":"set","key":"equalizerBands","value":[13,0,0,0,0,0,0,0,0,0]}""", toolbar:false);
@@ -187,3 +200,25 @@ var snapshot = JsonSerializer.Serialize(ShellState.VpnSnapshot(state, true, fals
 Check(!snapshot.Contains("private", StringComparison.Ordinal) && !snapshot.Contains("qa.invalid") &&
     snapshot.Contains("vless") && snapshot.Contains("\"selected\":0"), "endpoint escaped the display projection");
 Console.WriteLine("PASS isolated UI receives server display values without endpoint credentials");
+
+var gate = new UpdateGateHarness();
+var firstCheck = gate.Check();
+await gate.Check(); // second scheduling request exits before the delay
+using var gateCancellation = new CancellationTokenSource();
+var abandonedGate = new UpdateGateHarness();
+var abandonedCheck = abandonedGate.Check(gateCancellation.Token);
+await Task.Delay(4200); // production four-second startup delay has elapsed
+Check(gate.Count == 0 && !firstCheck.IsCompleted, "update check interrupted cinematic");
+gate.AdvanceWelcome(); // cannot accept welcome while the cinematic is still active
+Check(!gate.WelcomeSeen, "cinematic unexpectedly accepted welcome");
+gate.AdvanceIntro();
+await Task.Delay(50);
+Check(gate.Count == 0 && !firstCheck.IsCompleted, "update check interrupted welcome");
+gateCancellation.Cancel();
+await abandonedCheck.WaitAsync(TimeSpan.FromSeconds(2));
+Check(abandonedGate.Count == 0, "cancelled waiting gate checked for updates");
+gate.AdvanceWelcome();
+await firstCheck.WaitAsync(TimeSpan.FromSeconds(2));
+await gate.Check();
+Check(gate.WelcomeSeen && gate.Count == 1, "welcome must release exactly one automatic update check");
+Console.WriteLine("PASS production update gate waits for cinematic plus welcome and coalesces duplicate startup requests");

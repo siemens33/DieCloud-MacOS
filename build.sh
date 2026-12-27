@@ -101,6 +101,7 @@ cp -X "$ROOT/RELEASE_NOTES.md" "$RESOURCES/RELEASE_NOTES.md"
 python3 "$ROOT/scripts/build_shell.py" --check
 cp -X "$ROOT/ui/fonts/OFL.txt" "$RESOURCES/Onest-OFL.txt"
 cp -X "$ROOT/resources/shell.html" "$RESOURCES/shell.html"
+cp -X "$ROOT/resources/first-launch.mp4" "$RESOURCES/first-launch.mp4"
 cp -X "$ROOT/resources/theme-engine.js" "$RESOURCES/theme-engine.js"
 cp -X "$ROOT/resources/adblock-rules.json" "$RESOURCES/adblock-rules.json"
 for s in 16 32 128 256 512; do

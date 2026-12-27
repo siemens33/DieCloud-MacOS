@@ -15,7 +15,10 @@ repo = args.repo.resolve()
 evidence = Path(__file__).resolve().parent
 main = (repo / "windows/src/App/MainWindow.xaml.cs").read_text(encoding="utf-8")
 start = main.index("    private async Task OpenStartupSoundCloudAsync")
-stop = main.index("    private async Task CheckForUpdatesAfterStartupAsync", start)
+stop = main.index("    private readonly TaskCompletionSource _welcomeFinished", start)
+gate = main[stop:main.index("    private async Task OpenSoundCloudAsync", stop)]
+shell = (repo / "windows/src/App/MainWindow.Shell.cs").read_text(encoding="utf-8")
+complete_welcome = shell[shell.index("    private void CompleteWelcome()"):shell.index("    private void TogglePanel(", shell.index("    private void CompleteWelcome()"))]
 choice = next(line for line in main.splitlines() if "private enum StartupRouteChoice" in line)
 harness = (evidence / "StartupHarness.template").read_text(encoding="utf-8")
 harness = harness.replace("/* DIECLOUD_ROUTE_CHOICE */", choice).replace("/* DIECLOUD_ROUTE_METHOD */", main[start:stop])
@@ -23,6 +26,7 @@ harness = harness.replace("/* DIECLOUD_ROUTE_CHOICE */", choice).replace("/* DIE
 network = (repo / "windows/src/App/MainWindow.Network.cs").read_text(encoding="utf-8")
 retry = network[network.index("    private async Task RetryAsync("):network.index("    private async Task RunVpnCommandAsync(")]
 harness = harness.replace("/* DIECLOUD_RETRY_METHOD */", retry)
+harness = harness.replace("/* DIECLOUD_UPDATE_GATE */", gate).replace("/* DIECLOUD_COMPLETE_WELCOME */", complete_welcome)
 
 with tempfile.TemporaryDirectory(prefix="diecloud-parity-") as temporary:
     temp = Path(temporary)

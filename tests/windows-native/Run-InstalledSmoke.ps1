@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$InstalledExe,
     [Parameter(Mandatory)][switch]$DisposableOfflineGuest,
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion = '5.2.0',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion = '5.2.1',
     [string]$Fixture = (Join-Path $PSScriptRoot '../../dev/dc51-pages.html'),
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedExeSha256,
     [ValidateRange(15, 120)][int]$TimeoutSeconds = 55
@@ -91,6 +91,10 @@ function Find-NamedButton($Root, [string]$LabelJson) {
         }
         $element = $walker.GetParent($element)
     }
+}
+
+function Find-Cinematic($Root) {
+    Find-NamedButton $Root '"\u041f\u0440\u043e\u043f\u0443\u0441\u0442\u0438\u0442\u044c \u0437\u0430\u0441\u0442\u0430\u0432\u043a\u0443"'
 }
 
 function Find-Welcome($Root) {
@@ -306,7 +310,7 @@ if ((Test-Path -LiteralPath $roaming) -or (Test-Path -LiteralPath $local) -or (G
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -AssemblyName System.Net.Http
 $fixtureText = Get-Content -Raw -Encoding UTF8 -LiteralPath $Fixture
-# Expose the same Next selector as existing command-palette fixtures.
+# Expose the Next selector for native transport.
 $fixtureText = $fixtureText.Replace('skipControl" data-event="next"', 'skipControl skipControl__next" data-event="next"')
 if (-not $fixtureText.Contains('skipControl__next') -or -not $fixtureText.Contains('fixtureEvents')) {
     throw 'Wrong fixture file: use the project-owned dev/dc51-pages.html.'
@@ -325,6 +329,18 @@ $script:fixtureRequests = 0
 try {
     $app = Start-InstalledApp $port
     $window = Wait-Value 'native visible DieCloud WPF window' { Get-WpfWindow $app }
+    # Reduced motion or an inaccessible/late WebView may skip the animation.
+    # Otherwise exercise its real accessibility button before accepting welcome.
+    $null = Wait-Value 'first-run intro or welcome action' {
+        Assert-AppAlive $app
+        $skip = Find-Cinematic $window
+        if ($skip) {
+            # The film may finish between discovery and UIA invocation.
+            try { Invoke-Button $skip; return $true }
+            catch [System.Windows.Automation.ElementNotAvailableException] { }
+        }
+        if (Find-Welcome $window) { return $true }
+    }
     $welcome = Wait-Value 'first-run welcome action' { Assert-AppAlive $app; Find-Welcome $window }
     Invoke-Button $welcome
     $retry = Wait-Value 'native retry action after offline navigation' { Assert-AppAlive $app; Find-Retry $window }
@@ -356,26 +372,18 @@ try {
     $commandPassed = Eval-FalseOrValue @'
 (() => {
   const api = window.__diecloude;
-  if (!api.openCommands()) return false;
-  const dialog = document.querySelector('#dc-player-commands');
-  const filter = dialog?.querySelector('#dc-cmd-filter');
-  if (!filter) return false;
-  filter.value = 'next';
-  filter.dispatchEvent(new Event('input', {bubbles:true}));
-  const next = dialog.querySelector('button[data-dc-action="next"]');
-  if (!next || next.disabled || !next.getClientRects().length) return false;
-  next.click();
-  return fixtureEvents.length === 1 && fixtureEvents[0] === 'next'
-      && !dialog.getClientRects().length;
+  if (typeof api.openCommands !== 'undefined' || document.getElementById('dc-player-commands')) return false;
+  return api.next() && fixtureEvents.length === 1 && fixtureEvents[0] === 'next';
 })()
 '@
-    if (-not $commandPassed) { throw 'Embedded command palette did not dispatch the local fixture Next button exactly once.' }
+    if (-not $commandPassed) { throw 'Native Next transport did not dispatch the local fixture button exactly once, or the retired desk survived.' }
     $socket.Dispose()
     $socket = $null
     $closing = $app
     $app = $null
     Close-OwnedApp $closing
     $settings = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $roaming 'settings.json') | ConvertFrom-Json
+    if ($settings.CinematicShown -ne $true) { throw 'Cinematic reservation was not persisted.' }
     if ($settings.WelcomeShown -ne $true) { throw 'Welcome dismissal was not persisted to actual application settings.' }
 
     Assert-OfflineGuest
@@ -387,7 +395,7 @@ try {
         $p = Get-PlayerDebugPort
         if ($p) { Get-VerifiedDebugServer $app $p }
     }
-    if (Find-Welcome $window) { throw 'First-run welcome reappeared despite saved dismissal.' }
+    if ((Find-Welcome $window) -or (Find-Cinematic $window)) { throw 'First-run welcome or cinematic reappeared despite saved dismissal.' }
     $closing = $app
     $app = $null
     Close-OwnedApp $closing
@@ -404,7 +412,7 @@ try {
         evergreenRuntime = [Diagnostics.FileVersionInfo]::GetVersionInfo($runtime.ExecutablePath).FileVersion
         fixtureDom = $dom
         verified = @('first-run native WPF shell', 'normal offline error and Retry', 'actual Evergreen WebView2',
-            'embedded player design rendered from local fixture', 'command dispatched once', 'welcome setting persisted across native restart')
+            'embedded player design rendered from local fixture', 'native next dispatched once; old desk absent', 'welcome setting persisted across native restart')
     } | ConvertTo-Json -Depth 5
 } finally {
     if ($null -ne $socket) { $socket.Dispose() }

@@ -34,6 +34,15 @@ enum DefaultsKey {
     static let playerMuted = "DieCloudePlayerMuted"
 
     static let welcome = "DieCloudWelcomeShown"
+    static let cinematic = "DieCloudCinematicShown"
+
+    /// Claim before playback. An unexpected exit must not replay the intro or
+    /// mark the separate welcome as accepted. Existing profiles are excluded.
+    static func claimCinematic(_ defaults: UserDefaults, reduceMotion: Bool) -> Bool {
+        guard !hasSeenWelcome(defaults), !defaults.bool(forKey: cinematic) else { return false }
+        defaults.set(true, forKey: cinematic)
+        return !reduceMotion
+    }
 
     static func hasSeenWelcome(_ defaults: UserDefaults) -> Bool {
         if defaults.bool(forKey: welcome) { return true }

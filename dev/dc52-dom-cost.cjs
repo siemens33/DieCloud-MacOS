@@ -21,7 +21,7 @@ const url='https://soundcloud.com/__local_cost__';
     await context.addInitScript({content:fs.readFileSync(file,'utf8').replace('__SETTINGS__','{"modernDesign":true,"theme":true}')});
     const p=await context.newPage();await p.goto(url);
     await p.evaluate(src=>{const a=window.sample=new Audio(src);document.body.append(a);},'data:audio/wav;base64,'+buf.toString('base64'));
-    await p.waitForFunction(()=>sample.readyState>=2);await p.evaluate(()=>__diecloude.openCommands());
+    await p.waitForFunction(()=>sample.readyState>=2);
     await p.waitForTimeout(650);
     await p.evaluate(()=>{
      const one=Document.prototype.querySelector,all=Document.prototype.querySelectorAll;
@@ -29,7 +29,7 @@ const url='https://soundcloud.com/__local_cost__';
      Document.prototype.querySelector=function(s){if(s==='.playbackSoundBadge__titleLink')probes.title++;return one.call(this,s);};
      Document.prototype.querySelectorAll=function(s){if(s==='.playControls, [data-testid="play-controls"]')probes.dock++;return all.call(this,s);};
     });
-    await p.locator('#dc-cmd-filter').pressSequentially('playback');
+    await p.locator('.headerSearch__input').pressSequentially('playback');
     const dock=await p.evaluate(()=>probes.dock);
     const title=await p.evaluate(()=>{probes.title=0;for(let i=0;i<32;i++)sample.dispatchEvent(new Event('timeupdate'));return probes.title;});
     console.log(JSON.stringify({source:file,dockQueriesFor8Keystrokes:dock,titleQueriesFor32PausedPositionEvents:title}));

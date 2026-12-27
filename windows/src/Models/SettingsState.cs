@@ -49,6 +49,16 @@ public sealed class SettingsState
     public bool EqualizerNormalization { get; set; } = false;
     public double[] EqualizerBands { get; set; } = new double[10];
     public bool WelcomeShown { get; set; } = false;
+    public bool CinematicShown { get; set; } = false;
+
+    internal bool ClaimCinematic(bool reduceMotion)
+    {
+        if (WelcomeShown || CinematicShown) return false;
+        // Reserve once before playback. If persistence fails, omit the intro
+        // rather than replaying it on every startup.
+        CinematicShown = true;
+        return Save() && !reduceMotion;
+    }
 
     // VPN Properties matching macOS
     public bool VPNEnabled { get; set; } = false;

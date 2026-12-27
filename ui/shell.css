@@ -47,16 +47,16 @@ button.quiet svg { width:16px; }
 .group button:hover:enabled,.bar button:hover { color:var(--dc-fg); }
 .group [aria-pressed=true] { color:var(--dc-good); }
 .group [data-action=settings][aria-pressed=true] { background:var(--dc-raised); color:var(--dc-fg); }
-#commands { background:var(--dc-panel); color:var(--dc-fg); width:auto; padding:0 11px; font-size:13px; border:1px solid var(--dc-line); margin-right:6px; }
-#commands:hover { background:var(--dc-raised); }
+
+
 #track { flex:1; text-align:center; font-size:12px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; color:var(--dc-muted); }
 #toolbar.loading:after { content:""; position:absolute; bottom:0; left:0; height:2px; width:27%; background:var(--dc-brand); animation:loading 1.4s ease-in-out infinite; }
 @keyframes loading { from { transform:translateX(-100%); } to { transform:translateX(370%); } }
 @media (max-width:640px) {
   #toolbar { gap:4px; }
   .group { gap:1px; }
-  #commands span { display:none; }
-  #commands { padding:0; width:34px; }
+
+
   .brand { margin-right:5px; }
 }
 @media (max-width:458px) { .brand { display:none; } }
@@ -199,3 +199,17 @@ input::placeholder { opacity:1; color:var(--dc-muted); }
 #server-pages button { width:32px; }
 #no-matches { padding:18px 12px; font-size:13px; text-align:center; }
 #server-choice { overflow-wrap:anywhere; }
+
+/* Only mounted for the first local launch; no media or network permission needed. */
+#cinematic { position:absolute; inset:0; background:#111318; overflow:hidden; }
+#cinematic-film { width:100%; height:100%; object-fit:contain; pointer-events:none; display:block; }
+#cinematic-mute { position:absolute; left:clamp(16px,3vw,38px); top:clamp(12px,3vh,28px); }
+#cinematic-mute, #cinematic-skip { min-height:38px; padding:0 12px; color:#f5f1ef;
+  background:#232028; border:1px solid #554f58; border-radius:20px; font-size:12px; }
+#cinematic-mute:hover { background:#312c33; }
+#cinematic-skip { position:absolute; right:clamp(16px,3vw,38px); top:clamp(12px,3vh,28px);
+  height:38px; padding:0 12px; color:#f5f1ef; background:#232028; border:1px solid #554f58;
+  border-radius:20px; font-size:12px; }
+#cinematic-skip:hover { background:#312c33; }
+#cinematic-skip kbd { font:500 10px var(--dc-font); color:#cbbac0; border:1px solid #5b545d;
+  border-radius:4px; padding:1px 4px; }

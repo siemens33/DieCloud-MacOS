@@ -116,8 +116,8 @@ final class FixtureSmoke: NSObject, WKNavigationDelegate, WKScriptMessageHandler
             }
         }
         try await assertion("local non-persistent WKWebView and exact theme engine ready", #"""
-        if (location.protocol !== 'file:' || typeof window.__diecloude?.openCommands !== 'function' ||
-            typeof HTMLDialogElement.prototype.showModal !== 'function' || !Array.isArray(window.fixtureEvents)) {
+        if (location.protocol !== 'file:' || typeof window.__diecloude?.togglePlay !== 'function' ||
+            typeof window.__diecloude?.openCommands !== 'undefined' || !Array.isArray(window.fixtureEvents)) {
           return 'Unexpected local origin, engine or fixture: ' + location.protocol;
         }
         const target = document.querySelector('.headerSearch__input');
@@ -125,72 +125,23 @@ final class FixtureSmoke: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         target.focus();
         return document.activeElement === target ? 'OK' : 'Fixture search could not receive focus';
         """#)
-        try await assertion("openCommands opens one named modal and focuses its filter", #"""
+        try await assertion("native transport targets the current dock; removed shortcut stays inert", #"""
         const api = window.__diecloude;
-        if (!api.openCommands() || !api.openCommands()) return 'Cannot open or re-open';
-        const dialogs = document.querySelectorAll('#dc-player-commands');
-        const dialog = dialogs[0];
-        if (dialogs.length !== 1 || !dialog.open || dialog.getAttribute('aria-labelledby') !== 'dc-cmd-title') return 'Modal not correctly opened';
-        if (document.activeElement.id !== 'dc-cmd-filter') return 'Active element is ' + document.activeElement.id;
-        const actions = Array.from(dialog.querySelectorAll('[data-dc-action]'), b => b.dataset.dcAction);
-        return actions.join() === 'play,prev,next,mute,like' ? 'OK' : 'Unexpected command list: ' + actions.join();
-        """#)
-        try await assertion("filtering, ArrowDown, Tab/Shift+Tab and action click", #"""
-        const filter = document.querySelector('#dc-cmd-filter'), dialog = document.querySelector('#dc-player-commands');
-        const buttons = () => Array.from(dialog.querySelectorAll('[data-dc-action]'));
-        const setQuery = value => { filter.value = value; filter.dispatchEvent(new Event('input', {bubbles: true})); };
-        const key = (key, shiftKey = false) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key, shiftKey, bubbles:true, cancelable:true}));
-        setQuery('неизвестная команда');
-        if (buttons().length !== 0 || !dialog.querySelector('[role="status"]').textContent.includes('Нет подходящих')) return 'Empty search did not filter';
-        setQuery('ВПЕРЁД');
-        if (buttons().length !== 1 || buttons()[0].dataset.dcAction !== 'next') return 'Case/ё-insensitive query did not match next';
-        key('ArrowDown'); if (document.activeElement !== buttons()[0]) return 'ArrowDown focus failed';
-        key('Tab'); if (!document.activeElement.matches('.dc-cmd-close')) return 'Tab did not focus close';
-        key('Tab'); if (document.activeElement !== filter) return 'Tab did not wrap to filter';
-        key('Tab', true); if (!document.activeElement.matches('.dc-cmd-close')) return 'Shift+Tab did not wrap backwards';
-        buttons()[0].click();
         const search = document.querySelector('.headerSearch__input');
-        return !dialog.open && document.activeElement === search && search.value === 'Тестовый поиск' &&
-            fixtureEvents.join() === 'next' ? 'OK' : 'Next action, modal close, or focus restoration failed';
-        """#)
-        try await assertion("Enter forwards one click; disabled next cannot execute", #"""
-        const api = window.__diecloude, dialog = document.querySelector('#dc-player-commands');
-        const filter = document.querySelector('#dc-cmd-filter');
-        const setNext = () => { filter.value = 'next'; filter.dispatchEvent(new Event('input', {bubbles:true})); };
-        const enter = () => filter.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true}));
-        if (!api.openCommands()) return 'Reopen failed';
-        setNext(); enter();
-        if (dialog.open || fixtureEvents.join() !== 'next,next') return 'Enter did not execute exactly one next';
-        if (!api.openCommands()) return 'Open for disabled-control test failed';
-        setNext();
+        for (const modifier of [{ctrlKey:true},{metaKey:true}]) {
+          search.dispatchEvent(new KeyboardEvent('keydown',{...modifier,key:'P',code:'KeyP',shiftKey:true,bubbles:true,cancelable:true}));
+        }
+        if (document.getElementById('dc-player-commands') || document.activeElement !== search)
+            return 'Retired shortcut changed the page or focus';
+        if (!api.next() || fixtureEvents.join() !== 'next') return 'Next did not forward one live dock click';
         document.querySelector('[data-event="next"]').disabled = true;
-        enter();
-        if (!dialog.open || fixtureEvents.join() !== 'next,next' ||
-            !dialog.querySelector('[role="status"]').textContent.includes('Команда больше недоступна')) return 'Stale next activated or dialog unexpectedly closed';
-        return api.closeCommands() && !dialog.open ? 'OK' : 'Programmatic close failed';
+        if (api.next() || fixtureEvents.join() !== 'next') return 'Disabled next was executed';
+        return 'OK';
         """#)
         _ = try await view.evaluateJavaScript("document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})); true")
-        try await waitFor("positive control: an Escape outside the modal reaches WKScriptMessageHandler") {
+        try await waitFor("Escape reaches WKScriptMessageHandler") {
             bridgeTypes.contains("escape")
         }
-        let escapesBefore = bridgeTypes.filter { $0 == "escape" }.count
-        try await assertion("Escape and the close button close the modal and restore prior focus", #"""
-        const api = window.__diecloude, dialog = document.querySelector('#dc-player-commands');
-        const target = document.querySelector('.headerSearch__input');
-        target.focus();
-        if (!api.openCommands() || document.activeElement.id !== 'dc-cmd-filter') return 'Open before Escape failed';
-        const event = new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true});
-        document.activeElement.dispatchEvent(event);
-        if (!event.defaultPrevented || dialog.open || document.activeElement !== target) return 'Escape not consumed or focus not restored';
-        if (!api.openCommands()) return 'Open before close button failed';
-        dialog.querySelector('.dc-cmd-close').click();
-        return !dialog.open && document.activeElement === target ? 'OK' : 'Close button did not restore focus';
-        """#)
-        try await Task.sleep(nanoseconds: 150_000_000)
-        guard bridgeTypes.filter({ $0 == "escape" }).count == escapesBefore else {
-            throw Failure(description: "Escape leaked through the real WK script-message bridge")
-        }
-        print("PASS modal Escape does not leak into native script-message handler")
 
         // about:blank is a second local logical destination; it tests denial without even attempting a network URL.
         _ = try? await view.evaluateJavaScript("const fixtureLink=document.createElement('a');fixtureLink.href='about:blank';document.body.append(fixtureLink);fixtureLink.click();true")
@@ -222,7 +173,7 @@ struct Entry {
                 let script = original.replacingOccurrences(of: "__SETTINGS__", with: settings)
                 var html = try String(contentsOfFile: args[2], encoding: .utf8)
                 let meta = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; media-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">"#
-                // Same mock class-name adapters as dev/dc51-commands.test.cjs; no changes to the engine itself.
+                // Mock class-name adapters for native transport selector tests; no changes to the engine itself.
                 for (source, replacement) in [
                     ("<head>", "<head>\(meta)"),
                     (#"skipControl" data-event="prev""#, #"skipControl skipControl__previous" data-event="prev""#),

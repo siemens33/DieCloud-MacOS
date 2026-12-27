@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@HASH@'; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; object-src 'none'; connect-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@HASH@'; style-src 'unsafe-inline'; font-src data:; media-src blob:; form-action 'none'; base-uri 'none'; object-src 'none'; connect-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DieCloud</title>
   <style>@CSS@</style>
@@ -18,12 +18,17 @@
     </div>
     <span id="track"></span>
     <div class="group" role="group" aria-label="Инструменты">
-      <button id="commands" data-action="commands" title="Пульт плеера"><i data-icon="controls"></i><span>Пульт</span></button>
       <button data-action="toggleAdBlock" data-icon="shield" title="Режим без рекламы"></button>
       <button data-action="vpn" data-icon="lock" title="VPN"></button>
       <button data-action="settings" data-icon="settings" title="Настройки"></button>
     </div>
   </header>
+
+  <main id="cinematic" aria-label="Заставка DieCloud" hidden>
+    <video id="cinematic-film" aria-hidden="true" playsinline preload="none" disablepictureinpicture></video>
+    <button id="cinematic-mute" type="button" aria-label="Выключить звук заставки" aria-pressed="false" title="Выключить звук заставки">Звук включён</button>
+    <button id="cinematic-skip" type="button" aria-label="Пропустить заставку">Пропустить <kbd aria-hidden="true">Esc</kbd></button>
+  </main>
 
   <main id="welcome" class="full" hidden>
     <div class="intro">
@@ -32,7 +37,7 @@
         <h1>Ваш SoundCloud.<br>Ваш звук.</h1>
         <p>Открывайте треки в привычной ленте и настраивайте звучание прямо в плеере.</p>
         <div class="features">
-          <div><i data-icon="controls"></i>Пульт с поиском команд</div>
+          <div><i data-icon="wave"></i>Знакомый плеер SoundCloud</div>
           <div><i data-icon="eq"></i>10 полос эквалайзера и 6 пресетов</div>
           <div><i data-icon="focus"></i>Режим фокуса без лишних панелей</div>
         </div>

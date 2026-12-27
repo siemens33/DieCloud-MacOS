@@ -74,7 +74,12 @@ internal sealed class ShellDocument : IDisposable
         core.WebResourceRequested += (_, e) =>
         {
             // Inline assets only. NavigateToString uses an opaque about:blank document.
-            if (!e.Request.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && e.Request.Uri != "about:blank")
+            // A first-run film creates a renderer-local blob from the embedded resource.
+            // This exception is media-only, never usable for fetch, navigation or network.
+            bool localFilm = !_toolbar && e.ResourceContext == CoreWebView2WebResourceContext.Media
+                && e.Request.Uri.StartsWith("blob:null/", StringComparison.OrdinalIgnoreCase);
+            if (!localFilm && !e.Request.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                && e.Request.Uri != "about:blank")
                 e.Response = environment.CreateWebResourceResponse(Stream.Null, 403, "Forbidden", "");
         };
         core.WebMessageReceived += MessageReceived;
@@ -132,6 +137,29 @@ internal sealed class ShellDocument : IDisposable
 
     internal void Notify(string message, bool error) =>
         _ = SendAsync("window.DieCloud.notify(" + JsonSerializer.Serialize(message) + (error ? ",'error'" : "") + ");");
+
+    internal async Task<bool> PlayCinematicAsync()
+    {
+        const int cap = 12 * 1024 * 1024;
+        if (_toolbar || _disposed || !_visible || !_ready.Task.IsCompletedSuccessfully ||
+            _core == null || _core.Source != "about:blank") return false;
+        try
+        {
+            // NavigateToString intentionally remains tiny. This fixed, local
+            // resource is transferred only once by the native first-run gate.
+            using var stream = typeof(ShellDocument).Assembly.GetManifestResourceStream("DieCloud.resources.first-launch.mp4");
+            if (stream == null || stream.Length is <= 0 or > cap) return false;
+            var bytes = new byte[(int)stream.Length];
+            stream.ReadExactly(bytes);
+            var payload = JsonSerializer.Serialize(Convert.ToBase64String(bytes));
+            return await _core.ExecuteScriptAsync("window.DieCloud.playCinematic(" + payload + ");true;") == "true";
+        }
+        catch (Exception ex) when (ex is IOException or COMException or InvalidOperationException)
+        {
+            // A film-specific failure must not tear down the welcome or login.
+            return false;
+        }
+    }
 
     private async Task SendAsync(string script)
     {

@@ -70,7 +70,8 @@ test('shared shell contract: identical local document in Chromium and WebKit', {
         }
         await p.setViewportSize({width:528,height:52});await render('toolbar',{canBack:false,canForward:true,loading:true});
         assert.ok(await p.getByRole('button',{name:'Назад',exact:true}).isDisabled());
-        for (const [action,label] of [['forward','Вперёд'],['commands','Пульт плеера'],['settings','Настройки'],['vpn','VPN']]) {
+        assert.equal(await p.locator('[data-action=commands]').count(),0);
+        for (const [action,label] of [['forward','Вперёд'],['settings','Настройки'],['vpn','VPN']]) {
           await p.getByRole('button',{name:label,exact:true}).click();assert.deepEqual(await latest(),{action});
         }
         await shot('toolbar-528');

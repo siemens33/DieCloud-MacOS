@@ -8,7 +8,7 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/diecloud-macos-ui.XXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 contents="$scratch/DieCloudTest.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
-cp "$root/resources/"{adblock-rules.json,theme-engine.js,shell.html} "$contents/Resources/"
+cp "$root/resources/"{adblock-rules.json,theme-engine.js,shell.html,first-launch.mp4} "$contents/Resources/"
 cp "$root/dev/dc51-pages.html" "$contents/Resources/fixture.html"
 /usr/bin/python3 - "$root" "$contents" <<'PY'
 import plistlib, sys, uuid

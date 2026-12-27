@@ -32,7 +32,7 @@ def make_release_fixture(artifacts: Path, *, stale_shell: bool = False) -> None:
                 for binary in ("DieCloud.exe", "coreclr.dll", "xray.exe", "WebView2Loader.dll"):
                     archive.writestr(binary, fake_pe(MACHINE[runtime]))
                 assembly = bytearray()
-                for asset in ("theme-engine.js", "shell.html", "adblock-rules.json"):
+                for asset in ("theme-engine.js", "shell.html", "adblock-rules.json", "first-launch.mp4"):
                     data = (ROOT / "resources" / asset).read_bytes()
                     if stale_shell and asset == "shell.html":
                         data += b"<!-- old UI -->"
@@ -54,6 +54,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(display_version("5.1.0"), "5.1")
         self.assertEqual(display_version("5.0.3"), "5.0.3")
         self.assertEqual(display_version("5.2.0"), "5.2")
+        self.assertEqual(display_version("5.2.1"), "5.2.1")
 
     def test_version_aligned(self):
         version = version_at(ROOT)
@@ -90,7 +91,8 @@ class ArtifactTests(unittest.TestCase):
                     archive.writestr(name, fake_pe(MACHINE["win-arm64"]))
                 archive.writestr("DieCloud.dll", b"DieCloud.resources.theme-engine.js\0test"
                                  b"DieCloud.resources.shell.html\0shell"
-                                 b"DieCloud.resources.adblock-rules.json\0rules")
+                                 b"DieCloud.resources.adblock-rules.json\0rules"
+                                 b"DieCloud.resources.first-launch.mp4\0\x00\x00\x00\x10ftypfixture")
                 for name in (
                     "PresentationFramework.dll",
                     "Microsoft.Web.WebView2.Core.dll",
@@ -109,8 +111,10 @@ class ArtifactTests(unittest.TestCase):
                     archive.writestr(name, b"test")
                 archive.writestr("resources/shell.html", b"shell")
                 archive.writestr("resources/adblock-rules.json", b"rules")
+                archive.writestr("resources/first-launch.mp4", b"\x00\x00\x00\x10ftypfixture")
                 archive.writestr("notices/Onest-OFL.txt", b"font license")
-            kwargs = {"shell": b"shell", "adblock": b"rules", "font_license": b"font license"}
+            kwargs = {"shell": b"shell", "adblock": b"rules", "font_license": b"font license",
+                      "movie": b"\x00\x00\x00\x10ftypfixture"}
             verify_portable("win-arm64", path, b"test", **kwargs)
             with self.assertRaisesRegex(ValueError, "wrong architecture"):
                 verify_portable("win-x64", path, b"test", **kwargs)
@@ -122,7 +126,12 @@ class ArtifactTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different Onest font license"):
                 verify_portable("win-arm64", path, b"test", **{**kwargs, "font_license": b"stale"})
 
-            for missing in ("Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll", "resources/shell.html", "notices/Onest-OFL.txt"):
+            with self.assertRaisesRegex(ValueError, "different first-launch film"):
+                verify_portable("win-arm64", path, b"test", **{**kwargs, "movie": b"\x00\x00\x00\x10ftypstale"})
+            with self.assertRaisesRegex(ValueError, "Invalid or oversized bundled first-launch film"):
+                verify_portable("win-arm64", path, b"test", **{**kwargs, "movie": b"not a film"})
+
+            for missing in ("Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll", "resources/shell.html", "resources/first-launch.mp4", "notices/Onest-OFL.txt"):
                 incomplete = Path(temp) / f"missing-{missing.replace(chr(47), chr(95))}.zip"
                 with ZipFile(path) as original, ZipFile(incomplete, "w") as candidate:
                     for member in original.infolist():

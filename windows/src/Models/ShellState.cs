@@ -22,7 +22,7 @@ internal readonly record struct ShellCommand(string Action, string? Key = null, 
                 if (!fields.Add(field.Name) || fields.Count > 3) return null;
             if (action == "ready" && fields.Count == 1) return new(action);
             if (toolbar)
-                return fields.Count == 1 && action is "back" or "forward" or "home" or "reload" or "commands"
+                return fields.Count == 1 && action is "back" or "forward" or "home" or "reload"
                     or "toggleAdBlock" or "settings" or "vpn" or "drag" or "maximize" ? new(action) : null;
 
             if (action == "set" && fields.Count == 3 && root.TryGetProperty("key", out var key)
@@ -34,7 +34,7 @@ internal readonly record struct ShellCommand(string Action, string? Key = null, 
             if (action == "vpnConnect" && fields.Count == 2 && root.TryGetProperty("index", out var index)
                 && index.ValueKind == JsonValueKind.Number && index.TryGetInt32(out int n) && n >= 0)
                 return new(action, Index: n);
-            return fields.Count == 1 && action is "close" or "resetDesign" or "updates" or "welcomeDone"
+            return fields.Count == 1 && action is "close" or "resetDesign" or "updates" or "welcomeDone" or "cinematicDone" or "cinematicMedia"
                 or "retry" or "bypass" or "vpn" or "vpnPing" or "vpnDisconnect"
                 ? new(action) : null;
         }
@@ -98,11 +98,25 @@ internal readonly record struct ShellCommand(string Action, string? Key = null, 
 internal sealed class ShellState
 {
     internal bool Welcome { get; set; }
+    internal bool Cinematic { get; set; }
+    private bool _cinematicMediaSent;
+    internal bool ClaimCinematicMedia()
+    {
+        if (Body != "cinematic" || _cinematicMediaSent) return false;
+        _cinematicMediaSent = true;
+        return true;
+    }
+    internal bool CompleteCinematic()
+    {
+        if (!Cinematic) return false;
+        Cinematic = false;
+        return true;
+    }
     internal string? Error { get; private set; }
     internal bool CanBypass { get; private set; }
     internal bool PanelOpen => Panel != null;
     internal string? Panel { get; private set; }
-    internal string? Body => Panel ?? (Welcome ? "welcome" : Error != null ? "error" : null);
+    internal string? Body => Panel ?? (Cinematic ? "cinematic" : Welcome ? "welcome" : Error != null ? "error" : null);
     internal bool HidePlayer => Welcome || Error != null;
 
     internal void ShowError(string reason, bool waitingForVpn)

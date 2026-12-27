@@ -13,7 +13,7 @@
     <AssemblyCompany>siemens</AssemblyCompany>
     <AssemblyDescription>DieCloud</AssemblyDescription>
     <!-- Keep in sync with the checked Info.plist release version. -->
-    <Version>5.2.0</Version>
+    <Version>5.2.1</Version>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
     <DefaultItemExcludes>$(DefaultItemExcludes);build/**</DefaultItemExcludes>
@@ -26,6 +26,7 @@
   <ItemGroup>
     <Resource Include="resources\DieCloudIcon.ico" />
     <EmbeddedResource Include="../resources/shell.html" LogicalName="DieCloud.resources.shell.html" />
+    <EmbeddedResource Include="../resources/first-launch.mp4" LogicalName="DieCloud.resources.first-launch.mp4" />
     <EmbeddedResource Include="../resources/theme-engine.js" LogicalName="DieCloud.resources.theme-engine.js" />
     <EmbeddedResource Include="../resources/adblock-rules.json" LogicalName="DieCloud.resources.adblock-rules.json" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
@@ -40,7 +41,7 @@
     <None Include="../ui/fonts/OFL.txt" Link="notices/Onest-OFL.txt" TargetPath="notices/Onest-OFL.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <None Remove="resources/theme-engine.js" />
-    <None Include="../resources/shell.html;../resources/theme-engine.js;../resources/adblock-rules.json;../resources/DieCloudeIcon.png" Link="resources/%(Filename)%(Extension)">
+    <None Include="../resources/shell.html;../resources/theme-engine.js;../resources/adblock-rules.json;../resources/first-launch.mp4;../resources/DieCloudeIcon.png" Link="resources/%(Filename)%(Extension)">
       <TargetPath>resources/%(Filename)%(Extension)</TargetPath>
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <CopyToPublishDirectory>Always</CopyToPublishDirectory>

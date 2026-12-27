@@ -51,10 +51,13 @@ def pe_machine(stream: BinaryIO) -> int:
 
 def verify_portable(runtime: str, path: Path, engine: bytes, *,
                     shell: bytes | None = None, adblock: bytes | None = None,
-                    font_license: bytes | None = None) -> None:
+                    font_license: bytes | None = None, movie: bytes | None = None) -> None:
     shell = (ROOT / "resources/shell.html").read_bytes() if shell is None else shell
     adblock = (ROOT / "resources/adblock-rules.json").read_bytes() if adblock is None else adblock
     font_license = (ROOT / "ui/fonts/OFL.txt").read_bytes() if font_license is None else font_license
+    movie = (ROOT / "resources/first-launch.mp4").read_bytes() if movie is None else movie
+    if not 8 <= len(movie) <= 12 * 1024 * 1024 or movie[4:8] != b"ftyp":
+        raise ValueError("Invalid or oversized bundled first-launch film")
     required = {
         "DieCloud.exe",
         "DieCloud.dll",
@@ -67,6 +70,7 @@ def verify_portable(runtime: str, path: Path, engine: bytes, *,
         "WinRT.Runtime.dll",
         "resources/theme-engine.js",
         "resources/shell.html",
+        "resources/first-launch.mp4",
         "resources/adblock-rules.json",
         "xray.exe",
         "Xray-LICENSE.txt",
@@ -103,7 +107,8 @@ def verify_portable(runtime: str, path: Path, engine: bytes, *,
         assembly = archive.read(members["diecloud.dll"])
         for asset, label, expected in (
                 ("theme-engine.js", "theme engine", engine), ("shell.html", "shared shell", shell),
-                ("adblock-rules.json", "adblock rules", adblock)):
+                ("adblock-rules.json", "adblock rules", adblock),
+                ("first-launch.mp4", "first-launch film", movie)):
             if archive.read(members[f"resources/{asset}"]) != expected:
                 raise ValueError(f"{runtime} package contains a different {label}")
             if f"DieCloud.resources.{asset}".encode("ascii") not in assembly or expected not in assembly:

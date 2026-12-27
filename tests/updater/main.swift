@@ -86,3 +86,46 @@ guard case .available(let package) = try UpdateReleasePolicy.select(from: payloa
 precondition(package.assetName == versioned && package.url.absoluteString == address)
 count += 1
 print("Swift updater: \(count) checks passed.")
+
+// Verification policy has no network, UI or launch side effects.
+struct DownloadFixtures: Decodable {
+    struct Manifest: Decodable { let name: String; let manifest: String; let asset: String; let expected: String? }
+    struct Address: Decodable { let url: String; let expected: Bool }
+    struct Size: Decodable { let bytes: Int64; let expected: Bool }
+    let manifests: [Manifest]
+    let urls: [Address]
+    let sizes: [Size]
+}
+let downloadFixtures = try JSONDecoder().decode(DownloadFixtures.self,
+    from: Data(contentsOf: fixtureURL.deletingLastPathComponent().appendingPathComponent("download-fixtures.json")))
+var downloadChecks = 0
+for item in downloadFixtures.manifests {
+    precondition(UpdateDownloadPolicy.checksum(from: Data(item.manifest.utf8), assetName: item.asset) == item.expected, item.name)
+    downloadChecks += 1
+}
+for item in downloadFixtures.urls {
+    precondition(URL(string: item.url).map(UpdateDownloadPolicy.allowedURL) == item.expected, item.url)
+    downloadChecks += 1
+}
+for item in downloadFixtures.sizes {
+    precondition(UpdateDownloadPolicy.assetSizeIsValid(item.bytes) == item.expected)
+    downloadChecks += 1
+}
+let bindingJSON = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL.deletingLastPathComponent().appendingPathComponent("download-fixtures.json"))) as! [String: Any]
+for item in bindingJSON["binding"] as! [[String: Any]] {
+    let releases = try JSONSerialization.data(withJSONObject: item["releases"]!)
+    let selection = try UpdateReleasePolicy.select(from: releases, for: repository, current: UpdateVersion("5.2.0")!)
+    let name = item["name"] as! String
+    switch selection {
+    case .available(let package):
+        precondition(item["available"] as? Bool == true, name)
+        precondition(package.assetBytes == 333, name)
+        let expected = item["manifest"] as? Bool == true
+        precondition(package.manifestURL?.absoluteString == (expected ? baseURL + "v5.2.1/SHA256SUMS.txt" : nil), name)
+    default:
+        precondition(item["available"] as? Bool == false, name)
+    }
+    downloadChecks += 1
+}
+precondition(UpdateDownloadPolicy.checksum(from: Data(repeating: 65, count: UpdateDownloadPolicy.manifestLimit + 1), assetName: "test") == nil)
+print("Swift download policy: \(downloadChecks+1) checks passed.")

@@ -31,6 +31,7 @@ SOURCE_FILES = {
     "Contents/Info.plist": "Info.plist",
     "Contents/Resources/theme-engine.js": "resources/theme-engine.js",
     "Contents/Resources/shell.html": "resources/shell.html",
+    "Contents/Resources/first-launch.mp4": "resources/first-launch.mp4",
     "Contents/Resources/Onest-OFL.txt": "ui/fonts/OFL.txt",
     "Contents/Resources/adblock-rules.json": "resources/adblock-rules.json",
     "Contents/Resources/RELEASE_NOTES.md": "RELEASE_NOTES.md",
@@ -87,6 +88,9 @@ def validate_input(root: Path, app: Path) -> None:
     for packaged, source in SOURCE_FILES.items():
         if (app / packaged).read_bytes() != (root / source).read_bytes():
             raise ValueError(f"App content does not match this checkout: {source}")
+    film = (app / "Contents/Resources/first-launch.mp4").read_bytes()
+    if not 8 <= len(film) <= 12 * 1024 * 1024 or film[4:8] != b"ftyp":
+        raise ValueError("Invalid or oversized bundled first-launch film")
     plist = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     if plist.get("CFBundleIdentifier") != BUNDLE_ID or plist.get("CFBundleExecutable") != "DieCloud":
         raise ValueError("Unexpected app identity or executable")

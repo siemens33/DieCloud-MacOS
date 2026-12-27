@@ -96,6 +96,13 @@ class SigningTests(unittest.TestCase):
             sign_candidate(self.root, self.tag, FAKE_IDENTITY, self.fake_tool)
         self.assertEqual(self.calls, [])
 
+    def test_rejects_noncanonical_first_launch_film(self):
+        packaged = self.app / "Contents/Resources/first-launch.mp4"
+        packaged.write_bytes(packaged.read_bytes() + b"mismatch")
+        with self.assertRaisesRegex(ValueError, "first-launch.mp4"):
+            sign_candidate(self.root, self.tag, FAKE_IDENTITY, self.fake_tool)
+        self.assertEqual(self.calls, [])
+
     def test_rejects_wrong_identity_type(self):
         with self.assertRaisesRegex(ValueError, "Developer ID Application"):
             developer_team("Developer ID Installer: Test Only (TESTTEAM00)")

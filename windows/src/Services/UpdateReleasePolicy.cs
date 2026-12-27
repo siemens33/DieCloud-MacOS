@@ -45,7 +45,7 @@ internal readonly record struct UpdateVersion(int Major, int Minor, int Patch) :
 internal enum UpdateArchitecture { Unsupported, X64, Arm64 }
 internal enum UpdateStatus { Available, Current, Unavailable }
 
-internal sealed record UpdatePackage(UpdateVersion Version, string AssetName, Uri Url, string Notes);
+internal sealed record UpdatePackage(UpdateVersion Version, string AssetName, Uri Url, string Notes, long AssetBytes, Uri? ManifestUrl);
 internal readonly record struct UpdateSelection(UpdateStatus Status, UpdatePackage? Package = null);
 
 internal static class UpdateReleasePolicy
@@ -91,9 +91,13 @@ internal static class UpdateReleasePolicy
             foreach (string name in PackageNames(architecture, version))
             {
                 string url = $"https://github.com/{Repository}/releases/download/{tag}/{name}";
-                if (HasAsset(assets, name, url))
+                long? bytes = FindAssetSize(assets, name, url);
+                if (bytes is long assetBytes)
                 {
-                    best = new UpdatePackage(version, name, new Uri(url), GetString(release, "body") ?? "");
+                    string manifestAddress = $"https://github.com/{Repository}/releases/download/{tag}/SHA256SUMS.txt";
+                    long? manifestBytes = FindAssetSize(assets, "SHA256SUMS.txt", manifestAddress);
+                    Uri? manifest = manifestBytes is > 0 and <= UpdateDownloadPolicy.ManifestLimit ? new Uri(manifestAddress) : null;
+                    best = new UpdatePackage(version, name, new Uri(url), GetString(release, "body") ?? "", assetBytes, manifest);
                     break;
                 }
             }
@@ -104,17 +108,22 @@ internal static class UpdateReleasePolicy
         return new UpdateSelection(best == null || hasNewerStableRelease ? UpdateStatus.Unavailable : UpdateStatus.Current);
     }
 
-    private static bool HasAsset(JsonElement assets, string name, string address)
+    private static long? FindAssetSize(JsonElement assets, string name, string address)
     {
+        long? result = null;
         foreach (var asset in assets.EnumerateArray())
         {
             if (asset.ValueKind == JsonValueKind.Object &&
                 GetString(asset, "name") == name && GetString(asset, "state") == "uploaded" &&
                 GetString(asset, "browser_download_url") == address &&
                 asset.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.Number &&
-                size.TryGetInt64(out long bytes) && bytes > 0) return true;
+                size.TryGetInt64(out long bytes) && bytes > 0)
+            {
+                if (result != null) return null; // Reject ambiguous duplicate assets.
+                result = bytes;
+            }
         }
-        return false;
+        return result;
     }
 
     private static bool IsFalse(JsonElement value, string key) =>

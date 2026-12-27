@@ -8,8 +8,8 @@ const {chromium} = require('playwright');
 const fixture = fs.readFileSync(path.join(__dirname,'dc51-pages.html'),'utf8');
 const script = fs.readFileSync(path.join(__dirname,'../resources/theme-engine.js'),'utf8')
   .replace('__SETTINGS__',JSON.stringify({modernDesign:true,theme:true,appearance:'dark',volume:0.6}));
-const url = 'https://soundcloud.com/__diecloud_local_desk__';
-test('Listening desk: real browser / local silent media', {timeout:60000}, async t=>{
+const url = 'https://soundcloud.com/__diecloud_local_player__';
+test('Native player controls: real browser / local silent media', {timeout:60000}, async t=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE || undefined,args:['--disable-dev-shm-usage']});
   t.after(()=>browser.close());
   const context=await browser.newContext({viewport:{width:980,height:740}});
@@ -32,44 +32,39 @@ test('Listening desk: real browser / local silent media', {timeout:60000}, async
   });
   await page.waitForFunction(()=>current.readyState>=2 && current.seekable.length);
   const el=s=>page.locator(s);
-  const open=()=>page.evaluate(()=>__diecloude.openCommands());
-  const close=()=>page.evaluate(()=>__diecloude.closeCommands());
-  const lookup=el('#dc-cmd-filter');
-  const range=page.getByRole('slider',{name:'Позиция воспроизведения'});
-  await t.test('track identity, keyboard seek and scrubber commit',async()=>{
-    assert.equal(await open(),true);
-    assert.match(await el('.dc-desk-trackname').innerText(),/Сторона тишины/);
-    assert.equal(await el('.dc-desk-timeline').isVisible(),true);
-    await lookup.fill('перемотка плюс');await lookup.press('Enter');
+  await t.test('removed shortcuts do not capture keyboard or create a dialog',async()=>{
+    assert.equal(await page.evaluate(()=>typeof __diecloude.openCommands),'undefined');
+    assert.equal(await page.evaluate(()=>typeof __diecloude.closeCommands),'undefined');
+    const search=page.getByRole('searchbox',{name:'Поиск',exact:true});
+    await search.fill('Моя музыка');
+    await page.keyboard.press('Control+Shift+P');
+    await page.keyboard.press('Meta+Shift+P');
+    assert.equal(await search.inputValue(),'Моя музыка');
+    assert.equal(await search.evaluate(node=>document.activeElement===node),true);
+    assert.equal(await el('#dc-player-commands').count(),0);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>msg.some(m=>m.type==='escape'));
+  });
+  await t.test('seeking and track identity still work through the native bridge',async()=>{
+    assert.equal(await page.evaluate(()=>__diecloude.seek(10)),true);
     await page.waitForFunction(()=>Math.abs(current.currentTime-10)<0.05);
-    await open();await range.focus();await range.press('ArrowRight');
-    await page.waitForFunction(()=>Math.abs(current.currentTime-11)<0.05);
-    await lookup.fill('перемотка минус');await lookup.press('Enter');
+    assert.equal(await page.evaluate(()=>__diecloude.seekBy(-9)),true);
     await page.waitForFunction(()=>Math.abs(current.currentTime-1)<0.05);
-    // Previous/next media, UI filtering and scrubbing must never change playback speed.
     assert.equal(await page.evaluate(()=>current.playbackRate),1);
-  });
-  await t.test('in-place metadata changes propagate without a playback tick',async()=>{
-    await open();
     await page.evaluate(()=>document.querySelector('.playbackSoundBadge__titleLink').setAttribute('title','Тестовый трек Б'));
-    await page.waitForFunction(()=>document.querySelector('.dc-desk-trackname').textContent==='Тестовый трек Б');
+    await page.waitForFunction(()=>msg.filter(m=>m.type==='meta').at(-1)?.title==='Тестовый трек Б');
     await page.evaluate(()=>document.querySelector('.playbackSoundBadge__artist').firstChild.data='Тестовый автор');
-    await page.waitForFunction(()=>document.querySelector('.dc-desk-artist').textContent==='Тестовый автор');
-    assert.equal(await page.evaluate(()=>msg.filter(m=>m.type==='meta').at(-1).title),'Тестовый трек Б');
+    await page.waitForFunction(()=>msg.filter(m=>m.type==='meta').at(-1)?.artist==='Тестовый автор');
   });
-  await t.test('no live-control rediscovery while typing, no metadata DOM scans on position reports',async()=>{
-    await lookup.focus();
-    await page.evaluate(()=>{
-      window.lookups={controls:0, titles:0};
-      const one=Document.prototype.querySelector, all=Document.prototype.querySelectorAll;
-      Document.prototype.querySelector=function(s){if(s==='.playbackSoundBadge__titleLink')lookups.titles++;return one.call(this,s);};
-      Document.prototype.querySelectorAll=function(s){if(s==='.playControls, [data-testid="play-controls"]')lookups.controls++;return all.call(this,s);};
-      window.restore=()=>{Document.prototype.querySelector=one;Document.prototype.querySelectorAll=all;};
+  await t.test('position reports avoid full metadata DOM scans',async()=>{
+    const result=await page.evaluate(()=>{
+      let titles=0;
+      const one=Document.prototype.querySelector;
+      Document.prototype.querySelector=function(s){if(s==='.playbackSoundBadge__titleLink')titles++;return one.call(this,s);};
+      try { for(let i=0;i<32;i++) current.dispatchEvent(new Event('timeupdate')); return titles; }
+      finally { Document.prototype.querySelector=one; }
     });
-    await lookup.pressSequentially('playback');
-    await page.evaluate(()=>{for(let i=0;i<32;i++)current.dispatchEvent(new Event('timeupdate'));});
-    assert.deepEqual(await page.evaluate(()=>lookups),{controls:0,titles:0});
-    await page.evaluate(()=>restore());await close();
+    assert.equal(result,0);
   });
   await t.test('loading another element cannot pause the live native session or steal volume',async()=>{
     await page.getByRole('button',{name:'Воспроизвести',exact:true}).first().click();
@@ -84,7 +79,7 @@ test('Listening desk: real browser / local silent media', {timeout:60000}, async
     assert.equal(await page.evaluate(()=>__diecloude._activeMediaForEqualizer()===current),true);
     await page.evaluate(()=>current.pause());
   });
-  await t.test('teardown and reinjection restore prototype, actions, one dialog and one style',async()=>{
+  await t.test('teardown and reinjection restore prototype, actions and one style',async()=>{
     const result=await page.evaluate(()=>{
       let site=()=>{};window.site=site;
       navigator.mediaSession?.setActionHandler('nexttrack',site);
@@ -93,25 +88,10 @@ test('Listening desk: real browser / local silent media', {timeout:60000}, async
     });
     assert.equal(result,true);
     await page.addScriptTag({content:script});
-    await open();
     await page.evaluate(()=>priorEngine.destroy()); // A stale reference must not remove the reinstalled UI.
-    assert.equal(await el('#dc-player-commands').count(),1);
+    assert.equal(await el('#dc-player-commands').count(),0);
     assert.equal(await el('#diecloude-theme-engine').count(),1);
     assert.equal(await page.evaluate(()=>__diecloude._scNext===window.site),true);
-    if (process.env.DC51_SCREENSHOTS) {
-      await page.evaluate(()=>{
-        document.querySelector('.playbackSoundBadge__titleLink').setAttribute('title','Сторона тишины');
-        document.querySelector('.playbackSoundBadge__artist').firstChild.data='Вереск';
-        // Mark this specific media active on reinjection before recording the paused preview.
-        current.dispatchEvent(new Event('playing'));current.currentTime=21;
-        current.dispatchEvent(new Event('timeupdate'));
-      });
-      await page.waitForFunction(()=>document.querySelector('.dc-desk-trackname').textContent==='Сторона тишины');
-      await page.mouse.move(5,5);
-      await lookup.focus();
-      fs.mkdirSync(process.env.DC51_SCREENSHOTS,{recursive:true});
-      await page.screenshot({path:path.join(process.env.DC51_SCREENSHOTS,'DieCloud-5.2-player.png')});
-    }
     await page.evaluate(()=>URL.revokeObjectURL(testSource));
   });
   assert.deepEqual(errors,[]);

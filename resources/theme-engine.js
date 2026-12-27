@@ -432,80 +432,6 @@ html.dc-modern .playControls__buttons .playControl { border-color:var(--dc-accen
   html.dc-modern { --dc-focus-ring: Highlight; --dc-accent: Highlight; --dc-line: CanvasText; --dc-dock-edge: CanvasText; }
   html.dc-modern [data-dc-playerbar] { border-top: 1px solid CanvasText !important; }
 }
-
-/* The command dialog uses the same opaque surfaces and typography as the shell. */
-#dc-player-commands {
-  box-sizing: border-box; position: fixed; inset: clamp(12px,11vh,104px) 0 auto;
-  width: min(460px,calc(100% - 24px)); max-height: calc(100vh - 32px);
-  max-height: calc(100dvh - clamp(24px,13vh,120px)); margin: 0 auto; padding: 16px;
-  overflow: auto; overscroll-behavior: contain; border: 1px solid var(--dc-line); border-radius: 17px;
-  background: var(--dc-panel); color: var(--dc-fg); box-shadow: var(--dc-shadow);
-  font: inherit; line-height: 1.4; color-scheme: dark;
-}
-html.dc-light #dc-player-commands { color-scheme: light; }
-#dc-player-commands:not([open]) { display: none !important; }
-#dc-player-commands::backdrop { background: rgba(8,14,23,.52); }
-#dc-player-commands {
-  width: min(494px,calc(100% - 24px)); padding: clamp(14px,2.4vw,24px);
-  font: 450 14px/1.45 var(--dc-font);
-}
-#dc-player-commands .dc-desk-brand { display:block; font-size:10px; font-weight:750;
-  letter-spacing:.14em; color:var(--dc-muted); margin-bottom:2px; }
-#dc-player-commands .dc-desk-track {
-  display:grid; grid-template-columns:42px minmax(0,1fr); align-items:center;
-  gap:8px 12px; padding:12px; margin:14px 0; border:1px solid var(--dc-line);
-  border-radius:12px; background:var(--dc-bg);
-}
-#dc-player-commands .dc-desk-mark { display:flex; align-items:center; justify-content:center;
-  gap:3px; width:42px; height:42px; border-radius:10px; background:var(--dc-raised); color:var(--dc-accent); }
-#dc-player-commands .dc-desk-mark i { width:3px; height:11px; border-radius:3px; background:currentColor; }
-#dc-player-commands .dc-desk-mark i:nth-child(2) {height:21px;}
-#dc-player-commands .dc-desk-mark i:nth-child(3) {height:29px;}
-#dc-player-commands .dc-desk-mark i:nth-child(4) {height:16px;}
-#dc-player-commands .dc-desk-trackname,#dc-player-commands .dc-desk-artist {
-  display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-#dc-player-commands .dc-desk-trackname {font-size:16px; font-weight:650;}
-#dc-player-commands .dc-desk-artist {color:var(--dc-muted); font-size:12px;}
-#dc-player-commands .dc-desk-timeline { display:flex; align-items:center; gap:8px; grid-column:1 / -1;
-  font-size:11px; font-variant-numeric:tabular-nums; color:var(--dc-muted); }
-#dc-player-commands .dc-desk-timeline[hidden] { display:none !important; }
-#dc-player-commands .dc-desk-timeline input[type=range] { accent-color:var(--dc-accent);
-  height:22px; min-height:22px; flex:1; min-width:0; padding:0; border:0; background:transparent; }
-@media(min-height:440px) {
-  #dc-player-commands[open] { display:flex; flex-direction:column; overflow:hidden; }
-  #dc-player-commands[open] > * { flex:none; }
-  #dc-player-commands[open] .dc-cmd-results { flex:0 1 auto; min-height:38px; overflow-y:auto; overscroll-behavior:contain; }
-}
-#dc-player-commands .dc-cmd-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#dc-player-commands h2 { margin: 0; font: inherit; font-size: 1.23em; font-weight: 700; color: inherit; }
-#dc-player-commands label { display: block; margin: 9px 0 4px; color: var(--dc-muted); }
-#dc-player-commands input {
-  box-sizing: border-box; width: 100%; min-height: 38px; padding: 7px 10px;
-  border: 1px solid var(--dc-line); border-radius: 9px;
-  background: var(--dc-bg); color: var(--dc-fg); font: inherit;
-}
-#dc-player-commands input::placeholder { color: var(--dc-muted); opacity: 1; }
-#dc-player-commands button {
-  box-sizing: border-box; min-height: 34px; padding: 6px 10px;
-  border: 1px solid transparent; border-radius: 8px;
-  background: transparent; color: var(--dc-fg); font: inherit; cursor: pointer;
-}
-#dc-player-commands button:hover, #dc-player-commands .dc-cmd-results button:focus { background: var(--dc-wash); }
-#dc-player-commands :is(button,input):focus-visible { outline: 2px solid var(--dc-focus-ring); outline-offset: -2px; }
-#dc-player-commands .dc-cmd-close { font-size: 1.25em; }
-#dc-player-commands .dc-cmd-results { margin: 8px 0 0; padding: 0; list-style: none; }
-#dc-player-commands .dc-cmd-results button { display:flex; align-items:center; gap:11px; width:100%;
-  min-height:38px; text-align:start; line-height:1.25; }
-#dc-player-commands .dc-cmd-results svg { flex:none; width:19px; height:19px; stroke:currentColor;
-  stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; fill:none; color:var(--dc-accent); }
-#dc-player-commands .dc-cmd-status { margin: 10px 0 0; color: var(--dc-muted); }
-#dc-player-commands .dc-cmd-status:empty { margin: 0; }
-#dc-player-commands .dc-cmd-hint { margin: 8px 0 0; color: var(--dc-muted); font-size: .88em; }
-@media (forced-colors: active) {
-  #dc-player-commands, #dc-player-commands input { border-color: CanvasText; }
-  #dc-player-commands button { border-color: ButtonText; }
-  #dc-player-commands :is(button,input):focus-visible { outline-color: Highlight; }
-}
 /* END GENERATED STYLE */
     `;
     (document.head || root).appendChild(style);
@@ -912,7 +838,6 @@ html.dc-light #dc-player-commands { color-scheme: light; }
     syncWebMediaSessionState(playing, position, duration, a.playbackRate || 1);
     post('state', nowPlaying.lastState);
     // Position changes frequently; metadata is observed separately.
-    if (commandPalette?.dialog.open) paintDeskTime(a);
   }
 
   function extractArtUrl(el) {
@@ -1249,7 +1174,6 @@ html.dc-light #dc-player-commands { color-scheme: light; }
     if (mediaDestroyed) return;
     const meta = readMeta();
     if (meta.artwork) meta.artwork = upgradeArtworkURL(meta.artwork);
-    if (commandPalette?.dialog.open) paintDeskMeta(meta);
     const key = JSON.stringify(meta);
     if (!meta.title || key === nowPlaying.lastMetaKey) return;
     nowPlaying.lastMetaKey = key;
@@ -1439,8 +1363,8 @@ html.dc-light #dc-player-commands { color-scheme: light; }
     return Boolean(el.closest('input, textarea, [contenteditable="true"], [role="searchbox"], [role="combobox"]'));
   }
 
-  // Local player commands only. Every action is resolved again against the
-  // current dock at activation, so a replaced/disabled control cannot be used.
+  // Resolve transport actions against the live native dock. Never invoke a
+  // replaced/disabled control or a button outside the player.
   const nativeControls = {
     play: '.playControls__play, button.playControl',
     prev: '.skipControl__previous, .playControls__prev, .playControls__previous, .skipControls__previous, button[title*="prev" i], button[aria-label*="previous" i], button[aria-label*="предыдущ" i]',
@@ -1448,20 +1372,6 @@ html.dc-light #dc-player-commands { color-scheme: light; }
     mute: '.volume__button',
     like: '.sc-button-like, .playbackSoundBadge__like'
   };
-  const commands = [
-    ['play', 'Воспроизвести / пауза', 'play pause playback продолжить стоп'],
-    ['prev', 'Предыдущий трек', 'previous back назад'],
-    ['next', 'Следующий трек', 'next forward вперёд'],
-    ['rewind', 'На 10 секунд раньше', 'seek rewind перемотка время минус'],
-    ['advance', 'На 10 секунд позже', 'seek skip перемотка время плюс'],
-    ['louder', 'Увеличить громкость на 10%', 'vol volume up громче звук'],
-    ['quieter', 'Уменьшить громкость на 10%', 'vol volume down тише звук'],
-    ['mute', 'Выключить / включить звук', 'mute unmute volume громкость без звука'],
-    ['like', 'Поставить / снять отметку «Нравится»', 'like unlike heart лайк избранное']
-  ];
-
-  let commandPalette = null;
-  const normalizeCommand = text => text.normalize('NFKC').toLowerCase().replace(/ё/g, 'е');
   function isCommandControl(node) {
     if (!(node instanceof HTMLElement) || !node.isConnected || !node.getClientRects().length) return false;
     if (node.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], .m-disabled') ||
@@ -1485,289 +1395,8 @@ html.dc-light #dc-player-commands { color-scheme: light; }
       /play current|pause current|воспроизвед|пауз/i.test(el.getAttribute('aria-label') || '') && isCommandControl(el));
   }
 
-  function resolveCommands() {
-    const dock = findPlayControls();
-    if (!dock) return new Map();
-    const checked = new Map();
-    for (const id of Object.keys(nativeControls)) {
-      const node = playerControl(id, dock);
-      if (node) checked.set(id, node);
-    }
-    const media = getActiveMedia();
-    if (media && Number.isFinite(media.duration) && media.duration > 0 && media.seekable.length) {
-      checked.set('rewind', media);
-      checked.set('advance', media);
-    }
-    if (checked.has('mute')) {
-      // A preloader without a source is not a volume target. Muting is still
-      // allowed through the real volume button when the site owns audio state.
-      if (media && (media.currentSrc || media.srcObject || media.readyState > 0)) {
-        checked.set('louder', media);
-        checked.set('quieter', media);
-      }
-    }
-    return checked;
-  }
-
-  function commandNode(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text) node.textContent = text;
-    return node;
-  }
-
-  // Resolve native controls once when the desk opens, not on each typed
-  // character. Store only IDs; activation always resolves the current DOM anew.
-  function snapshotCommands() {
-    commandPalette.ids = new Set(resolveCommands().keys());
-  }
-
-  const glyphs = {
-    play:'M6 4l10 6-10 6z', prev:'M5 4v12m11 0-9-6 9-6z',
-    next:'M15 4v12M4 16l9-6-9-6z', like:'M10 16.5l-6.2-6.2a4 4 0 0 1 5.7-5.6l.5.6.5-.6a4 4 0 0 1 5.7 5.6z',
-    louder:'M2 8h3l4-4v12l-4-4H2zm10 2h6m-3-3v6',
-    quieter:'M2 8h3l4-4v12l-4-4H2zm10 2h6',
-    mute:'M2 8h3l4-4v12l-4-4H2zm11-1 5 6m0-6-5 6',
-    rewind:'M7 3 3 7l4 4M4 7h7a5 5 0 0 1 0 10h-2',
-    advance:'M13 3l4 4-4 4m3-4H9a5 5 0 0 0 0 10h2'
-  };
-  function commandIcon(id) {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox','0 0 20 20');
-    svg.setAttribute('aria-hidden','true');
-    svg.setAttribute('focusable','false');
-    const line = document.createElementNS(svg.namespaceURI,'path');
-    line.setAttribute('d', glyphs[id]);
-    svg.append(line);
-    return svg;
-  }
-  function displayTime(seconds) {
-    const value = Math.max(0, Math.floor(seconds));
-    return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
-  }
-  function setText(el, value) { if (el.textContent !== value) el.textContent = value; }
-  function paintDeskMeta(meta) {
-    if (!commandPalette) return;
-    setText(commandPalette.track, meta?.title || 'Трек не выбран');
-    setText(commandPalette.artist, meta?.artist || (meta?.title ? 'SoundCloud' : 'Выберите трек в SoundCloud'));
-  }
-  function paintDeskTime(media) {
-    if (!commandPalette?.dialog.open) return;
-    const {timeline, elapsed, total, progress} = commandPalette;
-    const known = Number.isFinite(media?.duration) && media.duration > 0;
-    timeline.hidden = !known;
-    if (!known) return;
-    progress.disabled = !media.seekable.length;
-    const editing = commandPalette.scrub;
-    if (editing && (editing.media !== media || editing.src !== media.currentSrc)) commandPalette.scrub = null;
-    const position = Math.max(0, Math.min(media.currentTime || 0, media.duration));
-    setText(total, displayTime(media.duration));
-    progress.max = String(media.duration);
-    if (!commandPalette.scrub) {
-      progress.value = String(position);
-      setText(elapsed, displayTime(position));
-      progress.setAttribute('aria-valuetext', displayTime(position) + ' / ' + displayTime(media.duration));
-    }
-  }
-
-  function fillCommands(status) {
-    const { input, list, message, ids: available } = commandPalette;
-    const terms = normalizeCommand(input.value).trim().split(/\s+/).filter(Boolean);
-    const matches = commands.filter(([id, label, termsText]) =>
-      available.has(id) && terms.every(term => normalizeCommand(label + ' ' + termsText).includes(term)));
-    list.replaceChildren(...matches.map(([id, title]) => {
-      const item = commandNode('li');
-      const button = commandNode('button');
-      button.append(commandIcon(id), commandNode('span', 'dc-cmd-caption', title));
-      button.type = 'button';
-      button.dataset.dcAction = id;
-      item.append(button);
-      return item;
-    }));
-    message.textContent = status || (!available.size ? 'Плеер пока недоступен. Откройте трек и попробуйте снова.'
-      : !matches.length ? 'Нет подходящих команд.' : '');
-  }
-
-  function executeCommand(id) {
-    const control = resolveCommands().get(id);
-    if (!control) {
-      commandPalette.input.focus({ preventScroll: true });
-      snapshotCommands();
-      fillCommands('Команда больше недоступна.');
-      return;
-    }
-    // Close the modal before invoking the site control so the underlying
-    // page is not inert, and restore the user's previous keyboard focus.
-    closeCommands();
-    if (id === 'advance' || id === 'rewind') {
-      state.seekBy(id === 'advance' ? 10 : -10);
-      return;
-    }
-    if (id === 'louder' || id === 'quieter') {
-      state.setVolume(control.volume + (id === 'louder' ? 0.10 : -0.10));
-      return;
-    }
-    control.click();
-    if (id === 'next' || id === 'prev') retryMetadata();
-  }
-
-  function createCommandPalette() {
-    const dialog = commandNode('dialog');
-    if (typeof dialog.showModal !== 'function') return null;
-    dialog.id = 'dc-player-commands';
-    dialog.setAttribute('aria-labelledby', 'dc-cmd-title');
-    dialog.setAttribute('aria-describedby', 'dc-cmd-hint');
-    const heading = commandNode('div', 'dc-cmd-heading');
-    const title = commandNode('h2', null, 'Команды плеера');
-    title.id = 'dc-cmd-title';
-    const close = commandNode('button', 'dc-cmd-close', '×');
-    close.type = 'button';
-    close.setAttribute('aria-label', 'Закрыть команды плеера');
-    const identity = commandNode('div', 'dc-desk-identity');
-    identity.append(commandNode('span','dc-desk-brand','DIECLOUD / ПУЛЬТ'), title);
-    heading.append(identity, close);
-
-    const trackCard = commandNode('section','dc-desk-track');
-    trackCard.setAttribute('aria-label','Текущий трек');
-    const mark = commandNode('span','dc-desk-mark');
-    mark.setAttribute('aria-hidden','true');
-    for (let i=0; i<5; i++) mark.append(commandNode('i'));
-    const trackInfo = commandNode('div','dc-desk-trackinfo');
-    const track = commandNode('strong','dc-desk-trackname');
-    const artist = commandNode('span','dc-desk-artist');
-    trackInfo.append(track, artist);
-    const timeline = commandNode('div','dc-desk-timeline');
-    timeline.hidden = true;
-    const elapsed = commandNode('span'), total = commandNode('span');
-    const progress = commandNode('input','dc-desk-seek');
-    progress.type = 'range'; progress.min = '0'; progress.step = '1';
-    progress.setAttribute('aria-label','Позиция воспроизведения');
-    const beginScrub = () => {
-      const media = getActiveMedia();
-      if (media && !commandPalette.scrub) commandPalette.scrub = {media, src:media.currentSrc};
-    };
-    const cancelScrub = () => {
-      commandPalette.scrub = null;
-      paintDeskTime(getActiveMedia());
-    };
-    progress.addEventListener('pointerdown', beginScrub);
-    progress.addEventListener('keydown', beginScrub);
-    progress.addEventListener('input', () => {
-      beginScrub();
-      setText(elapsed, displayTime(progress.valueAsNumber));
-      progress.setAttribute('aria-valuetext', elapsed.textContent + ' / ' + total.textContent);
-    });
-    progress.addEventListener('change', () => {
-      const media = getActiveMedia(), edit = commandPalette.scrub;
-      if (media && edit?.media === media && edit.src === media.currentSrc && media.seekable.length)
-        state.seek(progress.valueAsNumber);
-      cancelScrub();
-    });
-    progress.addEventListener('pointercancel',cancelScrub);
-    progress.addEventListener('blur',cancelScrub);
-    // A click without movement doesn't dispatch change.
-    progress.addEventListener('pointerup', () => setTimeout(() => {
-      if (commandPalette?.scrub) cancelScrub();
-    },0));
-    timeline.append(elapsed, progress, total);
-    trackCard.append(mark, trackInfo, timeline);
-
-    const label = commandNode('label', null, 'Фильтр команд');
-    label.htmlFor = 'dc-cmd-filter';
-    const input = commandNode('input');
-    input.id = label.htmlFor;
-    input.type = 'search';
-    input.placeholder = 'Например, «пауза»';
-    input.autocomplete = 'off';
-    input.spellcheck = false;
-    input.autofocus = true;
-
-    const list = commandNode('ul', 'dc-cmd-results');
-    list.setAttribute('aria-label', 'Доступные команды');
-    const message = commandNode('p', 'dc-cmd-status');
-    message.setAttribute('role', 'status');
-    const hint = commandNode('p', 'dc-cmd-hint', '↑ ↓ Выбрать · Enter Выполнить · Esc Закрыть');
-    hint.id = 'dc-cmd-hint';
-    dialog.append(heading, trackCard, label, input, list, message, hint);
-
-    close.addEventListener('click', closeCommands);
-    input.addEventListener('input', () => fillCommands());
-    dialog.addEventListener('cancel', event => {
-      event.preventDefault();
-      closeCommands();
-    });
-    dialog.addEventListener('click', event => {
-      const button = event.target.closest?.('button[data-dc-action]');
-      if (button && list.contains(button)) executeCommand(button.dataset.dcAction);
-      else if (event.target === dialog) {
-        const box = dialog.getBoundingClientRect();
-        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) closeCommands();
-      }
-    });
-    dialog.addEventListener('keydown', event => {
-      if (event.isComposing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-      const buttons = Array.from(list.querySelectorAll('button'));
-      const index = buttons.indexOf(document.activeElement);
-      if (event.key === 'Tab') {
-        const ring = [input, ...buttons, close];
-        if (!timeline.hidden && !progress.disabled) ring.push(progress);
-        const current = ring.indexOf(document.activeElement);
-        ring[(current + (event.shiftKey ? ring.length - 1 : 1)) % ring.length].focus();
-      } else if (event.target !== progress && !event.shiftKey && buttons.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-        const next = event.key === 'ArrowDown' ? (index + 1) % buttons.length
-          : (index < 1 ? buttons.length - 1 : index - 1);
-        buttons[next].focus();
-      } else if (!event.shiftKey && !event.repeat && event.key === 'Enter' && document.activeElement === input) {
-        if (buttons.length) executeCommand(buttons[0].dataset.dcAction);
-      } else return;
-      event.preventDefault();
-      event.stopPropagation();
-    });
-    document.body.append(dialog);
-    return { dialog, input, list, message, track, artist, timeline, progress, elapsed, total, ids: new Set(), restoreFocus: null };
-  }
-
-  function closeCommands() {
-    if (!commandPalette?.dialog.open) return false;
-    const { dialog, restoreFocus } = commandPalette;
-    commandPalette.restoreFocus = null;
-    commandPalette.scrub = null;
-    dialog.close();
-    if (restoreFocus instanceof HTMLElement && restoreFocus.isConnected) restoreFocus.focus({ preventScroll: true });
-    return true;
-  }
-
-  state.openCommands = () => {
-    if (mediaDestroyed || !document.body) return false;
-    if (commandPalette && !commandPalette.dialog.isConnected) commandPalette = null;
-    if (commandPalette?.dialog.open) return true;
-    // Don't stack over an existing site modal or take its keyboard focus.
-    if (Array.from(document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]')).some(node =>
-      node !== commandPalette?.dialog && node.getClientRects().length)) return false;
-    commandPalette ||= createCommandPalette();
-    if (!commandPalette) return false;
-    commandPalette.restoreFocus = document.activeElement;
-    commandPalette.input.value = '';
-    snapshotCommands();
-    paintDeskMeta(readMeta());
-    fillCommands();
-    try { commandPalette.dialog.showModal(); } catch (_) { commandPalette.restoreFocus = null; return false; }
-    paintDeskTime(getActiveMedia());
-    commandPalette.input.focus({ preventScroll: true });
-    return true;
-  };
-  state.closeCommands = closeCommands;
-
   const onKeyDown = (e) => {
     if (e.defaultPrevented || e.isComposing) return;
-    if (e.shiftKey && (e.metaKey !== e.ctrlKey) && !e.altKey && (e.code === 'KeyP' || e.key.toLowerCase() === 'p')) {
-      if (!e.repeat && state.openCommands()) { e.preventDefault(); e.stopPropagation(); }
-      return;
-    }
-    if (commandPalette?.dialog.open && commandPalette.dialog.isConnected) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCommands(); }
-      return;
-    }
     if (e.key === 'Escape') {
       post('escape', {});
       if (isEditableTarget(e.target) && typeof e.target.blur === 'function') {
@@ -2081,9 +1710,6 @@ html.dc-light #dc-player-commands { color-scheme: light; }
 
   state.destroy = () => {
     if (mediaDestroyed) return;
-    closeCommands();
-    commandPalette?.dialog.remove();
-    commandPalette = null;
     window.removeEventListener('keydown', onKeyDown, true);
     state.observer?.disconnect();
     metadataObserver?.disconnect();
@@ -2152,7 +1778,6 @@ html.dc-light #dc-player-commands { color-scheme: light; }
       const batch = [];
       let checkDetached = false;
       for (const record of records) {
-        if (commandPalette?.dialog.contains(record.target)) continue;
         if (record.removedNodes.length && trackedMedias.size > (activeMedia ? 1 : 0)) checkDetached = true;
         if (!metaDirty && record.removedNodes.length && observedMeta.some(el => !el.isConnected)) metaDirty = true;
         if (!metaDirty && record.target instanceof Element && record.target.closest(metaRegion)) metaDirty = true;

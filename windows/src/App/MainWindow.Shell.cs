@@ -54,7 +54,11 @@ public partial class MainWindow
         try
         {
             await body.StartAsync(environment, _windowLifetime.Token);
-            if (ReferenceEquals(body, _body)) RenderShell(focusBody: true);
+            if (ReferenceEquals(body, _body))
+            {
+                RenderShell(focusBody: true);
+                if (_shell.Cinematic) _ = CinematicTimeoutAsync(_windowLifetime.Token);
+            }
         }
         catch (Exception ex)
         {
@@ -66,6 +70,7 @@ public partial class MainWindow
     {
         if (_isClosing || _shellFailed) return;
         _shellFailed = true;
+        _shell.CompleteCinematic(); // Retry the local shell directly at the welcome.
         DisposeShell();
         UpdateWebViewVisibility();
         ShellFailureText.Text = exception is WebView2RuntimeNotFoundException
@@ -189,6 +194,21 @@ public partial class MainWindow
         if (command.Key is not ("discordClientID" or "vpnAutoConnect")) _ = _bridge.PushAllSettingsAsync();
     }
 
+    private async Task CinematicTimeoutAsync(CancellationToken lifetime)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(9), lifetime);
+            if (!_isClosing) CompleteCinematic();
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+    }
+
+    private void CompleteCinematic()
+    {
+        if (_shell.CompleteCinematic()) RenderShell(focusBody: true);
+    }
+
     private void CompleteWelcome()
     {
         if (_shell.Body != "welcome") return;
@@ -197,6 +217,7 @@ public partial class MainWindow
         RenderShell(focusBody: true);
         if (_shell.Body == null && WebViewControl.IsVisible) WebViewControl.Focus();
         SavePreferences();
+        _welcomeFinished.TrySetResult();
     }
 
     private void TogglePanel(bool vpn = false)
@@ -251,13 +272,19 @@ public partial class MainWindow
                     catch (InvalidOperationException) { /* Pointer released before dispatch. */ }
                 return;
             case "maximize": ToggleMaximize(); return;
+            case "cinematicMedia":
+                if (_shell.ClaimCinematicMedia() && _body is { } body)
+                {
+                    if (!await body.PlayCinematicAsync() && !_isClosing) CompleteCinematic();
+                }
+                return;
+            case "cinematicDone": CompleteCinematic(); return;
             case "welcomeDone": CompleteWelcome(); return;
         }
         if (_shell.Welcome) return;
         switch (command.Action)
         {
             case "back" or "forward" or "home" or "reload": await NavigateAsync(command.Action); break;
-            case "commands": await OpenPlayerCommandsAsync(true); break;
             case "toggleAdBlock": ToggleAdBlock(); break;
             case "settings": TogglePanel(); break;
             case "vpn": TogglePanel(vpn: true); break;

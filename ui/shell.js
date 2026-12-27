@@ -250,7 +250,67 @@
   }
   $('connect').onclick = () => state.vpn.connected ? send('vpnDisconnect') : send('vpnConnect',{index:selected});
 
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const stage = $('cinematic'), skip = $('cinematic-skip'), mute = $('cinematic-mute'), film = $('cinematic-film');
+  let introLive=false, introURL=null, introTimer=0, motionTimer=0, mediaRequestID=0;
+  function showMute() {
+    const name=film.muted?'Включить звук заставки':'Выключить звук заставки';
+    mute.textContent=film.muted?'Звук выключен':'Звук включён';
+    mute.title=name;mute.setAttribute('aria-label',name);mute.setAttribute('aria-pressed',String(film.muted));
+  }
+  function stopIntro() {
+    introLive=false; ++mediaRequestID;
+    clearTimeout(introTimer);clearInterval(motionTimer);
+    film.pause();film.onended=film.onerror=null;
+    if (introURL) {
+      film.removeAttribute('src');film.load();URL.revokeObjectURL(introURL);introURL=null;
+    }
+  }
+  function finishIntro() {
+    if (!introLive) return;
+    stopIntro();send('cinematicDone'); // advance only to welcome, never confirm it
+  }
+  function startIntro() {
+    introLive=true;
+    if (matchMedia(motion.media).matches || document.hidden) {finishIntro();return;}
+    skip.focus({preventScroll:true});film.muted=false;showMute();mute.disabled=true;
+    // Keep an Escape/button immediately available while the bundled file is read.
+    // Avoid a stuck splash if the host, media framework or renderer fails.
+    introTimer=setTimeout(finishIntro,7500);
+    motionTimer=setInterval(()=>{if(matchMedia(motion.media).matches)finishIntro();},250);
+    send('cinematicMedia');
+  }
+  async function playCinematic(data) {
+    // No external URL, network permission, remote player bridge or persistent storage.
+    if (!introLive || introURL) return;
+    if (typeof data!=='string' || !data.length || data.length>28*1024*1024) {finishIntro();return;}
+    const id=++mediaRequestID;
+    try {
+      const decoded=atob(data),bytes=new Uint8Array(decoded.length);
+      for(let i=0;i<bytes.length;i++)bytes[i]=decoded.charCodeAt(i);
+      if(!introLive || id!==mediaRequestID)return;
+      introURL=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));
+      film.onerror=film.onended=finishIntro;
+      film.src=introURL;mute.disabled=false;
+      try { await film.play(); }
+      catch(error) {
+        if(!introLive || id!==mediaRequestID)return;
+        if(error.name!=='NotAllowedError')throw error;
+        // E.g. a WebView policy requires a gesture for audio. Don't block the picture.
+        film.muted=true;showMute();await film.play();
+      }
+    } catch (_) {if(introLive && id===mediaRequestID)finishIntro();}
+  }
+  mute.onclick=()=>{
+    if(!introLive || !introURL)return;
+    film.muted=!film.muted;showMute();
+    if(film.paused)film.play().catch(finishIntro);
+  };
+  skip.onclick=finishIntro;
+  motion.addEventListener('change',event=>{if(event.matches)finishIntro();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)finishIntro();});
   function focus() {
+    if (state.view === 'cinematic') { skip.focus(); return; }
     if (state.view === 'welcome') actionButton('welcomeDone').focus();
     else if (state.view === 'error') actionButton('retry').focus();
     else if (state.view === 'toolbar') actionButton('settings').focus();
@@ -312,9 +372,11 @@
     theme();
     if (view !== last) {
       $('key').value = ''; updateKey();
-      for (const id of ['toolbar','welcome','error']) $(id).hidden = view !== id;
+      if (last === 'cinematic') stopIntro();
+      for (const id of ['toolbar','cinematic','welcome','error']) $(id).hidden = view !== id;
       $('panel').hidden = !['settings','vpn'].includes(view);
       $('notice').hidden = true;
+      if (view === 'cinematic') startIntro();
       if (view === 'welcome') drawDisc();
       if (view === 'vpn') open('vpn', false);
       if (view === 'settings') open(last === 'vpn' ? 'appearance' : activeTab,false);
@@ -362,6 +424,11 @@
     if (e.button === 0 && !e.target.closest('button')) send(e.detail === 2 ? 'maximize' : 'drag');
   };
   document.addEventListener('keydown', e => {
+    if (state.view === 'cinematic' && ['Escape',' ','Enter'].includes(e.key)) {
+      if (e.target===mute && e.key!=='Escape') return; // let Enter/Space activate mute
+      if (!e.isComposing) { e.preventDefault(); if (!e.repeat) finishIntro(); }
+      return;
+    }
     if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat) return;
     if (!$('panel').hidden) { e.preventDefault(); actionButton('close').click(); }
     else if (state.view === 'welcome') { e.preventDefault(); send('welcomeDone'); }
@@ -369,6 +436,6 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { $('key').value = ''; updateKey(); }
   });
-  window.DieCloud = Object.freeze({render, open, focus, notify});
+  window.DieCloud = Object.freeze({render, open, focus, notify, playCinematic});
   send('ready');
 })();

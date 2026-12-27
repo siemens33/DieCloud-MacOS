@@ -105,6 +105,7 @@ public partial class MainWindow : Window
         var lifetime = _windowLifetime.Token;
         ApplyNativeAppearance();
         _shell.Welcome = !_settings.WelcomeShown;
+        _shell.Cinematic = _settings.ClaimCinematic(!SystemParameters.ClientAreaAnimation);
         _settings.VPNEnabled = false; // Runtime state cannot survive a previous process.
         _ = StartShellAsync(lifetime);
 
@@ -273,12 +274,18 @@ public partial class MainWindow : Window
         finally { _preparingStartupRoute = false; }
     }
 
+    private readonly TaskCompletionSource _welcomeFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _automaticUpdateScheduled;
+
     private async Task CheckForUpdatesAfterStartupAsync(CancellationToken lifetime)
     {
-        // Delay without blocking startup; the awaited continuation runs on the window's UI context.
+        if (_automaticUpdateScheduled) return;
+        _automaticUpdateScheduled = true;
+        // Never interrupt the cinematic or the user's first-run welcome flow.
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(4), lifetime);
+            if (_shell.Welcome) await _welcomeFinished.Task.WaitAsync(lifetime);
             if (!lifetime.IsCancellationRequested)
                 await _updateManager.CheckForUpdatesAsync(this, silentWhenCurrent: true, cancellationToken: lifetime);
         }
@@ -820,19 +827,6 @@ public partial class MainWindow : Window
 
     private void BtnClose_Click(object sender, RoutedEventArgs e) => SystemCommands.CloseWindow(this);
 
-    private async Task OpenPlayerCommandsAsync(bool showIfUnavailable)
-    {
-        if (_isClosing) return;
-        if (_webViewInitialized && WebViewControl.Visibility == Visibility.Visible)
-        {
-            ClosePanel();
-            WebViewControl.Focus();
-            if (await _bridge.SetPlayerCommandsOpenAsync(true)) return;
-        }
-        if (!_isClosing && showIfUnavailable)
-            Notify("Пульт станет доступен после загрузки плеера.", error: true);
-    }
-
     private async void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (_isClosing || _shellFailed) return;
@@ -849,10 +843,16 @@ public partial class MainWindow : Window
         }
         if (key == Key.Escape)
         {
-            if (_shell.Welcome) { e.Handled = true; CompleteWelcome(); }
+            if (_shell.Welcome)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat)
+                {
+                    if (_shell.Cinematic) CompleteCinematic();
+                    else CompleteWelcome();
+                }
+            }
             else if (_shell.PanelOpen) { e.Handled = true; ClosePanel(); }
-            else if (WebViewControl.IsVisible && !WebViewControl.IsKeyboardFocusWithin)
-                e.Handled = await _bridge.SetPlayerCommandsOpenAsync(false);
             return;
         }
         if (_shell.Welcome) return;
@@ -862,12 +862,11 @@ public partial class MainWindow : Window
             if (!e.IsRepeat) TogglePanel();
             return;
         }
-        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key is Key.P or Key.A)
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.A)
         {
             e.Handled = true;
             if (e.IsRepeat) return;
-            if (key == Key.A) ToggleAdBlock();
-            else await OpenPlayerCommandsAsync(true);
+            ToggleAdBlock();
             return;
         }
         if (modifiers == ModifierKeys.Control && key is Key.OemOpenBrackets or Key.OemCloseBrackets or Key.R or Key.D0)

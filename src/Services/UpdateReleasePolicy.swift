@@ -61,6 +61,8 @@ enum UpdateReleasePolicy {
         let assetName: String
         let url: URL
         let notes: String
+        let assetBytes: Int64
+        let manifestURL: URL?
     }
 
     enum Selection {
@@ -127,12 +129,21 @@ enum UpdateReleasePolicy {
 
             for name in names {
                 let trustedAddress = repository.downloadAddress(tag: release.tagName, asset: name)
-                if release.assets.contains(where: { entry in
-                    guard let asset = entry.value else { return false }
-                    return asset.name == name && asset.state == "uploaded" && asset.size > 0
-                        && asset.address == trustedAddress
-                }), let url = URL(string: trustedAddress) {
-                    best = Package(version: version, assetName: name, url: url, notes: release.body ?? "")
+                let matching = release.assets.compactMap(\.value).filter {
+                    $0.name == name && $0.state == "uploaded" && $0.size > 0 && $0.address == trustedAddress
+                }
+                if matching.count == 1, let asset = matching.first, let url = URL(string: trustedAddress) {
+                    let manifestName = "SHA256SUMS.txt"
+                    let manifestAddress = repository.downloadAddress(tag: release.tagName, asset: manifestName)
+                    // Missing or ambiguous manifest disables in-app download;
+                    // never open an unverified asset.
+                    let manifests = release.assets.compactMap(\.value).filter {
+                        $0.name == manifestName && $0.state == "uploaded" && $0.size > 0 &&
+                        $0.size <= 65_536 && $0.address == manifestAddress
+                    }
+                    best = Package(version: version, assetName: name, url: url, notes: release.body ?? "",
+                                   assetBytes: asset.size,
+                                   manifestURL: manifests.count == 1 ? URL(string: manifestAddress) : nil)
                     break
                 }
             }

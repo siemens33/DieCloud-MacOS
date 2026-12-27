@@ -69,3 +69,38 @@ public class StartupHarness
 /* DIECLOUD_ROUTE_METHOD */
 /* DIECLOUD_RETRY_METHOD */
 }
+
+
+// Separate production gate runs against a tiny synthetic owner/updater only.
+public class UpdateGateHarness
+{
+    private readonly SettingsState _settings = new();
+    private readonly ShellState _shell = new() { Welcome = true, Cinematic = true };
+    private sealed class FakeUpdater
+    {
+        public int Count;
+        public Task CheckForUpdatesAsync(UpdateGateHarness owner, bool silentWhenCurrent, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!silentWhenCurrent) throw new InvalidOperationException("Startup check was not silent");
+            Count++;
+            return Task.CompletedTask;
+        }
+    }
+    private sealed class FakeWebView
+    {
+        public bool IsVisible => true;
+        public void Focus() {}
+    }
+    private FakeWebView WebViewControl { get; } = new();
+    private readonly FakeUpdater _updateManager = new();
+    private void RenderShell(bool focusBody) {}
+    private void SavePreferences() {}
+    public int Count => _updateManager.Count;
+    public bool WelcomeSeen => _settings.WelcomeShown;
+    public Task Check(CancellationToken token=default) => CheckForUpdatesAfterStartupAsync(token);
+    public void AdvanceIntro() => _shell.CompleteCinematic();
+    public void AdvanceWelcome() => CompleteWelcome();
+/* DIECLOUD_UPDATE_GATE */
+/* DIECLOUD_COMPLETE_WELCOME */
+}

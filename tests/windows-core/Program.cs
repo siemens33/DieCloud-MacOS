@@ -30,6 +30,25 @@ try
         Check(SettingsState.LoadFromFile(path).Volume == 0.8 && File.Exists(path), "fresh persist");
     });
 
+    Run("cinematic claimed once across persisted launches, without dismissing welcome", path =>
+    {
+        var fresh = SettingsState.LoadFromFile(path);
+        Check(!fresh.CinematicShown && fresh.ClaimCinematic(false), "fresh cinematic should play");
+        var next = SettingsState.LoadFromFile(path);
+        Check(next.CinematicShown && !next.WelcomeShown && !next.ClaimCinematic(false), "cinematic replay or welcome dismissed");
+    });
+    Run("cinematic omitted for reduced motion; saved welcome excludes existing users", path =>
+    {
+        var fresh = SettingsState.LoadFromFile(path);
+        Check(!fresh.ClaimCinematic(true), "reduced motion was not honored");
+        var next = SettingsState.LoadFromFile(path);
+        Check(next.CinematicShown && !next.WelcomeShown, "reduced-motion skip did not persist correctly");
+        next.CinematicShown = false;
+        next.WelcomeShown = true;
+        next.Save();
+        Check(!SettingsState.LoadFromFile(path).ClaimCinematic(false), "existing user must not see the cinematic");
+    });
+
     Run("v5.0 profile and unknown JSON survive; sensitive and unknown fields never enter bridge", path =>
     {
         File.WriteAllText(path, """

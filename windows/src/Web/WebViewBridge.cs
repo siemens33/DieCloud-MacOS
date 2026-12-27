@@ -250,22 +250,6 @@ public sealed class WebViewBridge : IDisposable
         await ExecuteScriptAsync($"window.__diecloude?.setAll?.({json});");
     }
 
-    public async Task<bool> SetPlayerCommandsOpenAsync(bool open)
-    {
-        var view = _coreWebView2;
-        if (view == null || !HasTrustedPlayerDocument) return false;
-        try
-        {
-            var script = open ? "window.__diecloude?.openCommands?.() === true"
-                : "window.__diecloude?.closeCommands?.() === true";
-            return (await view.ExecuteScriptAsync(script)) == "true" && ReferenceEquals(view, _coreWebView2);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
-        {
-            return false;
-        }
-    }
-
     public async Task ExecuteScriptAsync(string script)
     {
         var view = _coreWebView2;

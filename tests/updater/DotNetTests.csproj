@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../windows/src/Services/UpdateReleasePolicy.cs" Link="Production/UpdateReleasePolicy.cs" />
+    <Compile Include="../../windows/src/Services/UpdateDownloadPolicy.cs" Link="Production/UpdateDownloadPolicy.cs" />
+    <None Update="download-fixtures.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="fixtures.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
