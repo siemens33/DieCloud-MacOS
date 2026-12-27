@@ -4,7 +4,7 @@
 
 **SoundCloud в отдельном окне. Плеер, эквалайзер и команды под рукой.**
 
-![Предварительная версия 5.2.0](https://img.shields.io/badge/5.2.0-prerelease-c86648?style=flat-square) ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-525963?style=flat-square) ![Windows x64 и ARM64](https://img.shields.io/badge/Windows-x64%20%2F%20ARM64-525963?style=flat-square)
+![Релиз 5.2.0](https://img.shields.io/badge/release-5.2.0-35776c?style=flat-square) ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-525963?style=flat-square) ![Windows x64 и ARM64](https://img.shields.io/badge/Windows-x64%20%2F%20ARM64-525963?style=flat-square)
 
 [Скачать](#download) · [Интерфейс](#interface) · [Собрать из исходников](#build) · [Проверки](#checks)
 
@@ -16,9 +16,7 @@
 
 ### Скачать
 
-**Публичный выпуск для macOS:** [скачать DieCloud 5.1.0 (DMG)](https://github.com/siemens33/DieCloud-MacOS/releases/download/v5.1.0/DieCloud-macos-universal.dmg) · [страница выпуска](https://github.com/siemens33/DieCloud-MacOS/releases/tag/v5.1.0).
-
-**5.2.0 — предварительный релиз (prerelease).** [Страница выпуска](https://github.com/siemens33/DieCloud-MacOS/releases/tag/v5.2.0) · [Собрать самостоятельно](#build). Windows ещё требует нативных проверок; это не подтверждённый стабильный выпуск.
+**[DieCloud 5.2.0](https://github.com/siemens33/DieCloud-MacOS/releases/tag/v5.2.0)** доступен для macOS и Windows. Выберите пакет для своей системы или [соберите приложение из исходников](#build).
 
 | Система | Установщик 5.2.0 | Без установки |
 | :--- | :--- | :--- |
