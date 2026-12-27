@@ -79,7 +79,8 @@ public class UpdateGateHarness
     private sealed class FakeUpdater
     {
         public int Count;
-        public Task CheckForUpdatesAsync(UpdateGateHarness owner, bool silentWhenCurrent, CancellationToken cancellationToken)
+        public Task CheckForUpdatesAsync(UpdateGateHarness owner, bool silentWhenCurrent, CancellationToken cancellationToken,
+                                         Func<CancellationToken, Task>? waitToPresent = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!silentWhenCurrent) throw new InvalidOperationException("Startup check was not silent");
@@ -96,10 +97,15 @@ public class UpdateGateHarness
     private readonly FakeUpdater _updateManager = new();
     private void RenderShell(bool focusBody) {}
     private void SavePreferences() {}
+    public UpdateGateHarness(bool welcomeSeen = false)
+    {
+        _settings.WelcomeShown = welcomeSeen;
+        _shell.Welcome = !welcomeSeen;
+    }
     public int Count => _updateManager.Count;
     public bool WelcomeSeen => _settings.WelcomeShown;
     public Task Check(CancellationToken token=default) => CheckForUpdatesAfterStartupAsync(token);
-    public void AdvanceIntro() => _shell.CompleteCinematic();
+    public void AdvanceIntro() { _shell.CompleteCinematic(); _cinematicFinished.TrySetResult(); }
     public void AdvanceWelcome() => CompleteWelcome();
 /* DIECLOUD_UPDATE_GATE */
 /* DIECLOUD_COMPLETE_WELCOME */

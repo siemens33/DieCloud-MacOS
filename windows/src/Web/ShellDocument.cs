@@ -124,15 +124,17 @@ internal sealed class ShellDocument : IDisposable
         _ = Control.Dispatcher.InvokeAsync(() => { if (!_disposed && _visible) Command?.Invoke(command); });
     }
 
-    internal void Render(object state, bool focus = false, bool openVpn = false)
+    internal bool IsReady => !_disposed && _ready.Task.IsCompletedSuccessfully;
+
+    internal void Render(object state, bool focus = false, bool openVpn = false, bool openServices = false)
     {
         if (_disposed || !_visible || !_ready.Task.IsCompletedSuccessfully) return;
         var json = JsonSerializer.Serialize(state);
-        if (json == _lastRender && !focus && !openVpn) return;
+        if (json == _lastRender && !focus && !openVpn && !openServices) return;
         _lastRender = json;
         if (focus) Control.Focus();
         _ = SendAsync("window.DieCloud.render(" + json + ");" +
-            (openVpn ? "window.DieCloud.open('vpn');" : "") + (focus ? "window.DieCloud.focus();" : ""));
+            (openVpn ? "window.DieCloud.open('vpn');" : openServices ? "window.DieCloud.open('services');" : "") + (focus ? "window.DieCloud.focus();" : ""));
     }
 
     internal void Notify(string message, bool error) =>

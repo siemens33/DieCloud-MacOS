@@ -15,14 +15,15 @@ for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
     await page.route(/^https?:\/\//,r=>{requests.push(r.request().url());return r.request().url()===url?r.fulfill({contentType:'text/html',body:html}):r.abort();});
     page.on('pageerror',e=>errors.push(String(e)));
     await page.addInitScript(name=>{
-      window.events=[];const bridge={postMessage:m=>events.push(m.action)};
+      window.events=[];window.reasons=[];const bridge={postMessage:m=>{events.push(m.action);if(m.action==='cinematicDone')reasons.push(m.reason);}};
       if(name==='webkit')Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{diecloud:bridge}}});
       else {window.chrome||={};window.chrome.webview=bridge;}
     },name);
     await page.goto(url);
-    const render=view=>page.evaluate(view=>DieCloud.render({view,settings:{appearance:'dark'},vpn:{}}),view);
+    const render=(view,patch={})=>page.evaluate(state=>DieCloud.render(state),{view,settings:{appearance:'dark'},vpn:{},...patch});
     const events=()=>page.evaluate(()=>events);
-    const reset=async()=>{await render('welcome');await page.evaluate(()=>events.length=0);};
+    const reasons=()=>page.evaluate(()=>reasons);
+    const reset=async()=>{await render('welcome');await page.evaluate(()=>{events.length=0;reasons.length=0;});};
     await page.evaluate(()=>events.length=0);await render('cinematic');
     // Actual codec support differs by host; when supported, require advancing frames, not just play().
     const canPlay=await page.locator('video').evaluate(v=>{
@@ -44,6 +45,7 @@ for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
       t.diagnostic('Codec unavailable here: verified fail-open path (no playback claim).');
     }
     assert.deepEqual(await events(),['cinematicMedia','cinematicDone']);
+    assert.deepEqual(await reasons(),[canPlay?'ended':'unavailable']);
     assert.equal(await page.locator('video').getAttribute('src'),null);
     await page.reload();
     for(const mode of ['click','Escape','Enter',' ']){
@@ -54,6 +56,7 @@ for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
       if(mode==='click')await page.getByRole('button',{name:'Пропустить заставку'}).click();else await page.keyboard.press(mode);
       await page.evaluate(()=>document.querySelector('#cinematic-skip').click());
       assert.deepEqual(await events(),['cinematicMedia','cinematicDone']);
+      assert.deepEqual(await reasons(),['skip']);
       // A late async media reply may never start audio after skip.
       await page.evaluate(()=>DieCloud.playCinematic('AAAA'));
       assert.equal(await page.locator('video').getAttribute('src'),null);
@@ -62,14 +65,16 @@ for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
     }
     await reset();await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForFunction(()=>matchMedia('(prefers-reduced-motion: reduce)').matches,undefined,{timeout:1500});
-    await render('cinematic');assert.deepEqual(await events(),['cinematicDone']);
+    await render('cinematic');assert.deepEqual(await events(),['cinematicDone']);assert.deepEqual(await reasons(),['reducedMotion']);
     await reset();await page.emulateMedia({reducedMotion:'no-preference'});await render('cinematic');
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForFunction(()=>events.includes('cinematicDone'),undefined,{timeout:1500});
     assert.deepEqual(await events(),['cinematicMedia','cinematicDone']);
+    assert.deepEqual(await reasons(),['reducedMotion']);
     await reset();await page.emulateMedia({reducedMotion:'no-preference'});await render('cinematic');
     await page.evaluate(()=>DieCloud.playCinematic('not-base64!'));
     assert.deepEqual(await events(),['cinematicMedia','cinematicDone']);
+    assert.deepEqual(await reasons(),['unavailable']);
     // Deterministically exercise audible autoplay restriction, keyboard mute/unmute and duplicate requests.
     await reset();await render('cinematic');await render('cinematic');
     await page.evaluate(()=>{
@@ -85,6 +90,29 @@ for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
     await page.keyboard.press('Escape');
     assert.deepEqual(await events(),['cinematicMedia','cinematicDone']);
     assert.equal(await page.locator('video').getAttribute('src'),null);
+    assert.deepEqual(await reasons(),['skip']);
+
+    // The local WebView can be hidden when the native host first sends state.
+    // Wait for visibility, never claim watched on hidden start.
+    await reset();await page.evaluate(()=>Object.defineProperty(document,'hidden',{value:true,configurable:true}));
+    await render('cinematic',{cinematicMuted:true});
+    await page.waitForTimeout(300);
+    assert.deepEqual(await events(),[]);assert.ok(await page.locator('#cinematic').isVisible());
+    await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
+    await page.waitForFunction(()=>events.includes('cinematicMedia'));
+    assert.equal(await page.locator('video').evaluate(v=>v.muted),true);
+    await page.getByRole('button',{name:'Пропустить заставку'}).click();
+    assert.deepEqual(await reasons(),['skip']);
+
+    // Replay is a normal body action; an old welcome must not be completed.
+    await reset();await render('settings');await page.evaluate(()=>DieCloud.open('services'));
+    await page.getByRole('button',{name:'Посмотреть заставку',exact:true}).click();
+    assert.deepEqual(await events(),['cinematicReplay']);
+    await page.emulateMedia({reducedMotion:'reduce'});await page.waitForFunction(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
+    await render('settings');
+    assert.ok(await page.getByRole('button',{name:'Посмотреть заставку',exact:true}).isDisabled());
+    await page.emulateMedia({reducedMotion:'no-preference'});
+
     // Native hosts actually feed an opaque about:blank document (WK loadHTMLString /
     // WebView2 NavigateToString), not a localhost server. Exercise this precise entry too.
     const native=await browser.newPage({reducedMotion:'no-preference',colorScheme:'dark'});

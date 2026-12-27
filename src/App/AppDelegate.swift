@@ -16,6 +16,10 @@ import WebKit
     private var cinematic = false
     private var cinematicTimeoutStarted = false
     private var cinematicMediaSent = false
+    private var cinematicGeneration = 0
+    private var cinematicReplay = false
+    private var cinematicMuted = false
+    private var playerIsPlaying = false
     private var error = ""
     private var blockedRoute = false
     private var engineError = false
@@ -32,6 +36,9 @@ import WebKit
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = AppMenuBuilder.buildMainMenu(target: self)
         cinematic = DefaultsKey.claimCinematic(Profile.defaults, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        #if DIECLOUD_UI_SMOKE
+        cinematicMuted = true // Test real decoder/track metadata without interrupting the owner's audio.
+        #endif
         buildWindow()
         updateManager.presentationAllowed = { [weak self] in self?.welcome == false && self?.cinematic == false }
         installKeyboardMonitor()
@@ -86,9 +93,10 @@ import WebKit
             self.renderToolbar()
         }
         nowPlaying.onPlaybackChanged = { [weak self] playback in
+            self?.playerIsPlaying = playback.playing
             self?.discordRPC.update(playback)
         }
-        discordRPC.setClientID(settings.discordClientID)
+        discordRPC.onStatusChanged = { [weak self] _ in self?.render() }
         discordRPC.setEnabled(settings.value(for: "discordRPC"))
         vpn.onState = { [weak self] in self?.render() }
         vpn.onRoute = { [weak self] port in self?.allowRoute(port) }
@@ -200,8 +208,9 @@ import WebKit
         shell.onReady = { [weak self] in self?.render(focus: true) }
         shell.onAction = { [weak self] action, body in self?.handle(action, body) }
         shell.onFailure = { [weak self, weak shell] in
-            guard let self, self.window.attachedSheet == nil else { return }
-            if shell?.role == .panel { self.cinematic = false }
+            guard let self else { return }
+            if shell?.role == .panel { self.completeCinematic(reason: "unavailable") }
+            guard self.window.attachedSheet == nil else { return }
             let alert = NSAlert()
             alert.messageText = "Не удалось открыть интерфейс DieCloud"
             alert.informativeText = "Перезапустите приложение. Если ошибка повторится, переустановите DieCloud."
@@ -227,8 +236,8 @@ import WebKit
     }
 
     private var panelView: String? {
-        if panelOpen { return "settings" }
         if cinematic { return "cinematic" }
+        if panelOpen { return "settings" }
         if welcome { return "welcome" }
         if !error.isEmpty { return "error" }
         return nil
@@ -248,7 +257,7 @@ import WebKit
     }
 
     private func setPanelOpen(_ value: Bool, tab: String? = nil) {
-        guard !value || !welcome else { return }
+        guard !value || (!welcome && !cinematic) else { return }
         panelOpen = value
         pendingTab = tab
         if value { vpn.prepare() }
@@ -260,7 +269,7 @@ import WebKit
         toolbar.render([
             "view": "toolbar", "version": AppConfig.version, "panelOpen": panelOpen,
             "title": engineError ? "" : String(trackTitle.prefix(512)), "engineError": engineError,
-            "canBack": webView.canGoBack && !blockedRoute, "canForward": webView.canGoForward && !blockedRoute,
+            "canBack": webView.canGoBack && !blockedRoute && !cinematic, "canForward": webView.canGoForward && !blockedRoute && !cinematic,
             "loading": webView.isLoading || (blockedRoute && vpn.busy),
             "settings": settings.shellValues, "vpn": vpn.values(includeServers: false)
         ])
@@ -276,20 +285,56 @@ import WebKit
         if cinematic && !cinematicTimeoutStarted {
             cinematicTimeoutStarted = true
             // Native fallback if the content process stalls or JS cannot end the intro.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in self?.completeCinematic() }
+            let generation = cinematicGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+                guard let self, self.cinematicGeneration == generation else { return }
+                self.completeCinematic(reason: "unavailable")
+            }
         }
         panel.render([
             "view": panelView, "version": AppConfig.version, "panelOpen": panelOpen, "engineError": engineError,
-            "settings": settings.shellValues, "vpn": vpn.values(includeServers: panelOpen),
+            "cinematicMuted": cinematicMuted,
+            "settings": settings.shellValues, "discordStatus": discordRPC.status,
+            "vpn": vpn.values(includeServers: panelOpen),
             "error": error, "canBypass": blockedRoute && !vpn.busy
         ], tab: pendingTab, focus: focus)
         pendingTab = nil
     }
 
-    private func completeCinematic() {
-        guard cinematic else { return }
-        cinematic = false
+    private func replayCinematic() {
+        guard panelOpen, !welcome, !cinematic else { return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            DefaultsKey.consumeCinematic(Profile.defaults)
+            panel?.notify("Заставка отключена настройкой уменьшения движения.")
+            return
+        }
+        cinematicGeneration += 1
+        cinematic = true
+        cinematicReplay = true
+        cinematicMuted = playerIsPlaying
+        #if DIECLOUD_UI_SMOKE
+        cinematicMuted = true
+        #endif
+        cinematicTimeoutStarted = false
+        cinematicMediaSent = false
+        panelOpen = false
+        pendingTab = nil
         showPanelIfNeeded()
+    }
+
+    private func completeCinematic(reason: String) {
+        guard cinematic else { return }
+        if reason == "ended" || reason == "skip" || reason == "reducedMotion" {
+            DefaultsKey.consumeCinematic(Profile.defaults)
+        }
+        cinematic = false
+        let replay = cinematicReplay
+        cinematicReplay = false
+        cinematicMuted = false
+        if replay { panelOpen = true; pendingTab = "services" }
+        showPanelIfNeeded()
+        if replay && reason == "unavailable" { panel?.notify("Не удалось воспроизвести заставку.", error: true) }
+        updateManager.flushPendingPresentation()
     }
 
     private func notify(_ message: String) {
@@ -299,6 +344,7 @@ import WebKit
     }
 
     private func handle(_ action: String, _ body: [String: Any]) {
+        if cinematic && !["cinematicMedia", "cinematicDone", "drag", "maximize"].contains(action) { return }
         switch action {
         case "back": goBack(nil)
         case "forward": goForward(nil)
@@ -321,12 +367,18 @@ import WebKit
         case "cinematicMedia":
             guard body.count == 1, cinematic, !cinematicMediaSent, let panel else { return }
             cinematicMediaSent = true
+            let generation = cinematicGeneration
             panel.playCinematic { [weak self] success in
-                if !success { self?.completeCinematic() }
+                guard let self, self.cinematicGeneration == generation else { return }
+                if !success { self.completeCinematic(reason: "unavailable") }
             }
         case "cinematicDone":
+            guard body.count == 2, let reason = body["reason"] as? String,
+                  ["ended", "skip", "reducedMotion", "unavailable"].contains(reason) else { return }
+            completeCinematic(reason: reason)
+        case "cinematicReplay":
             guard body.count == 1 else { return }
-            completeCinematic()
+            replayCinematic()
         case "welcomeDone":
             guard welcome, !cinematic else { return }
             Profile.defaults.set(true, forKey: DefaultsKey.welcome)
@@ -353,7 +405,10 @@ import WebKit
     private func setEngineStatus(found: Bool) {
         guard engineError == found else { return }
         engineError = !found
-        if !found { notify("Панель плеера SoundCloud пока недоступна.") }
+        if !found {
+            nowPlaying.clearDiscordPlayback()
+            notify("Панель плеера SoundCloud пока недоступна.")
+        }
         render()
     }
 
@@ -371,7 +426,6 @@ import WebKit
         case "appearance": window.appearance = settings.appearance.nativeValue
         case "adBlock": webView.syncBlocker()
         case "discordRPC": discordRPC.setEnabled(settings.value(for: key))
-        case "discordClientID": discordRPC.setClientID(settings.discordClientID)
         default: break
         }
         if !key.hasPrefix("discord") { webView.syncSettings() }
@@ -408,14 +462,13 @@ import WebKit
                 return event
             }
             switch event.keyCode {
+            case 53 where self.cinematic:
+                if !event.isARepeat { self.completeCinematic(reason: "skip") }
             case 53 where self.panelOpen:
-                self.setPanelOpen(false)
+                if !event.isARepeat { self.setPanelOpen(false) }
             case 53 where self.welcome:
                 // Holding Escape must not skip the intro and dismiss the welcome.
-                if !event.isARepeat {
-                    if self.cinematic { self.completeCinematic() }
-                    else { self.handle("welcomeDone", [:]) }
-                }
+                if !event.isARepeat { self.handle("welcomeDone", [:]) }
             case 97:
                 let focused = self.window.firstResponder as? NSView
                 if focused?.isDescendant(of: self.toolbar.view) == true {

@@ -36,12 +36,22 @@ enum DefaultsKey {
     static let welcome = "DieCloudWelcomeShown"
     static let cinematic = "DieCloudCinematicShown"
 
-    /// Claim before playback. An unexpected exit must not replay the intro or
-    /// mark the separate welcome as accepted. Existing profiles are excluded.
+    // 5.2.1 wrote its legacy marker before playback and excluded anyone who
+    // had accepted welcome. It cannot prove the approved movie was seen.
+    static let approvedCinematicAttempted = "DieCloudApprovedCinematicAttempted"
+    static let approvedCinematicConsumed = "DieCloudApprovedCinematicConsumed"
+
     static func claimCinematic(_ defaults: UserDefaults, reduceMotion: Bool) -> Bool {
-        guard !hasSeenWelcome(defaults), !defaults.bool(forKey: cinematic) else { return false }
-        defaults.set(true, forKey: cinematic)
-        return !reduceMotion
+        guard !defaults.bool(forKey: approvedCinematicAttempted),
+              !defaults.bool(forKey: approvedCinematicConsumed) else { return false }
+        defaults.set(true, forKey: approvedCinematicAttempted)
+        if reduceMotion { consumeCinematic(defaults); return false }
+        return true
+    }
+
+    static func consumeCinematic(_ defaults: UserDefaults) {
+        defaults.set(true, forKey: approvedCinematicAttempted)
+        defaults.set(true, forKey: approvedCinematicConsumed)
     }
 
     static func hasSeenWelcome(_ defaults: UserDefaults) -> Bool {

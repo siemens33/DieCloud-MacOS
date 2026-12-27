@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$InstalledExe,
     [Parameter(Mandatory)][switch]$DisposableOfflineGuest,
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion = '5.2.1',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion = '5.2.2',
     [string]$Fixture = (Join-Path $PSScriptRoot '../../dev/dc51-pages.html'),
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedExeSha256,
     [ValidateRange(15, 120)][int]$TimeoutSeconds = 55
@@ -383,7 +383,7 @@ try {
     $app = $null
     Close-OwnedApp $closing
     $settings = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $roaming 'settings.json') | ConvertFrom-Json
-    if ($settings.CinematicShown -ne $true) { throw 'Cinematic reservation was not persisted.' }
+    if ($settings.ApprovedCinematicAttempted -ne $true -or $settings.ApprovedCinematicConsumed -ne $true) { throw 'Approved cinematic attempt and consumption were not persisted.' }
     if ($settings.WelcomeShown -ne $true) { throw 'Welcome dismissal was not persisted to actual application settings.' }
 
     Assert-OfflineGuest

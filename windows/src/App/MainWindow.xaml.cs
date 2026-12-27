@@ -73,7 +73,7 @@ public partial class MainWindow : Window
         _windowHook = WndProc;
         _settings = SettingsState.Load(new WindowsProfileProtection());
         _startupVpnRequired = _settings.VpnAutoConnect;
-        _discordRpc = new DiscordRPC(_settings.EffectiveDiscordClientID);
+        _discordRpc = new DiscordRPC();
         _xrayService = new XrayService();
         _bridge = new WebViewBridge(_settings);
         WebViewControl = new WebView2 { Visibility = Visibility.Collapsed };
@@ -105,7 +105,7 @@ public partial class MainWindow : Window
         var lifetime = _windowLifetime.Token;
         ApplyNativeAppearance();
         _shell.Welcome = !_settings.WelcomeShown;
-        _shell.Cinematic = _settings.ClaimCinematic(!SystemParameters.ClientAreaAnimation);
+        if (_settings.ClaimCinematic(!SystemParameters.ClientAreaAnimation)) _shell.BeginCinematic();
         _settings.VPNEnabled = false; // Runtime state cannot survive a previous process.
         _ = StartShellAsync(lifetime);
 
@@ -117,6 +117,9 @@ public partial class MainWindow : Window
         }
 
         AttachWebViewHandlers();
+        _discordRpc.StatusChanged += () => {
+            if (!Dispatcher.HasShutdownStarted) _ = Dispatcher.InvokeAsync(() => { if (!_isClosing) RenderShell(); });
+        };
         _discordRpc.SetEnabled(_settings.DiscordRPC);
         await OpenStartupSoundCloudAsync(StartupRouteChoice.FollowSavedPreference, lifetime);
     }
@@ -275,6 +278,16 @@ public partial class MainWindow : Window
     }
 
     private readonly TaskCompletionSource _welcomeFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource _cinematicFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private async Task WaitForIntroAndWelcomeAsync(CancellationToken lifetime)
+    {
+        while (_shell.Cinematic || _shell.Welcome)
+        {
+            if (_shell.Cinematic) await _cinematicFinished.Task.WaitAsync(lifetime);
+            else await _welcomeFinished.Task.WaitAsync(lifetime);
+        }
+    }
     private bool _automaticUpdateScheduled;
 
     private async Task CheckForUpdatesAfterStartupAsync(CancellationToken lifetime)
@@ -285,9 +298,10 @@ public partial class MainWindow : Window
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(4), lifetime);
-            if (_shell.Welcome) await _welcomeFinished.Task.WaitAsync(lifetime);
+            await WaitForIntroAndWelcomeAsync(lifetime);
             if (!lifetime.IsCancellationRequested)
-                await _updateManager.CheckForUpdatesAsync(this, silentWhenCurrent: true, cancellationToken: lifetime);
+                await _updateManager.CheckForUpdatesAsync(this, silentWhenCurrent: true, cancellationToken: lifetime,
+                    waitToPresent: WaitForIntroAndWelcomeAsync);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
     }
@@ -389,7 +403,7 @@ public partial class MainWindow : Window
     {
         _loading = false;
         _shell.ShowError(description, waitingForVpn || _requiredRouteLost);
-        RenderShell(focusBody: !_shell.PanelOpen && !_shell.Welcome);
+        RenderShell(focusBody: !_shell.PanelOpen && !_shell.Welcome && !_shell.Cinematic);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -843,19 +857,19 @@ public partial class MainWindow : Window
         }
         if (key == Key.Escape)
         {
-            if (_shell.Welcome)
+            if (_shell.Cinematic || _shell.Welcome)
             {
                 e.Handled = true;
                 if (!e.IsRepeat)
                 {
-                    if (_shell.Cinematic) CompleteCinematic();
+                    if (_shell.Cinematic) CompleteCinematic("skip");
                     else CompleteWelcome();
                 }
             }
-            else if (_shell.PanelOpen) { e.Handled = true; ClosePanel(); }
+            else if (_shell.PanelOpen) { e.Handled = true; if (!e.IsRepeat) ClosePanel(); }
             return;
         }
-        if (_shell.Welcome) return;
+        if (_shell.Cinematic || _shell.Welcome) return;
         if (modifiers == ModifierKeys.Control && key == Key.OemComma)
         {
             e.Handled = true;

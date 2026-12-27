@@ -66,6 +66,7 @@ final class PlayerWebView: WKWebView, WKNavigationDelegate, WKUIDelegate {
     }
 
     func suspendRoute() {
+        nowPlaying.clearDiscordPlayback()
         routeAllowed = false
         cancelRetries()
         stopLoading()
@@ -202,6 +203,7 @@ final class PlayerWebView: WKWebView, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
         guard routeAllowed else { return }
+        nowPlaying.clearDiscordPlayback()
         failedPage = nil
         cancelRetries()
         onError?("")
@@ -228,6 +230,7 @@ final class PlayerWebView: WKWebView, WKNavigationDelegate, WKUIDelegate {
 
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
         guard routeAllowed else { return }
+        nowPlaying.clearDiscordPlayback()
         if Date().timeIntervalSince(lastCrash) < 30 {
             onError?("Не удалось восстановить страницу SoundCloud. Попробуйте ещё раз.")
         } else {

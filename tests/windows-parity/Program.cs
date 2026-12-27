@@ -172,16 +172,33 @@ shell.ClosePanel();
 Check(shell.Body == "error" && shell.HidePlayer && shell.CanBypass, "close discarded held route");
 shell.ClearError();
 Check(!shell.HidePlayer && shell.Body == null && !shell.CanBypass, "clear did not restore player");
-Console.WriteLine("PASS local shell welcome, VPN panel, held error and player transitions");
+var upgradedShell = new ShellState();
+Check(upgradedShell.BeginCinematic() && upgradedShell.Body == "cinematic" && upgradedShell.HidePlayer &&
+      !upgradedShell.ShowPanel(false), "migrated profile playback must hide player independently of welcome");
+Check(upgradedShell.ClaimCinematicMedia() && upgradedShell.CompleteCinematic() &&
+      upgradedShell.Body == null && !upgradedShell.HidePlayer, "migrated profile must resume without welcome");
+Check(upgradedShell.ShowPanel(true) && upgradedShell.BeginCinematic(replay:true, muted:true) &&
+      upgradedShell.CinematicMuted && upgradedShell.HidePlayer && !upgradedShell.PanelOpen &&
+      upgradedShell.ClaimCinematicMedia() && upgradedShell.CompleteCinematic() &&
+      upgradedShell.Body == "settings" && upgradedShell.PanelOpen && !upgradedShell.CinematicMuted,
+      "manual replay must get a fresh delivery, preserve playing audio and return settings");
+Console.WriteLine("PASS local shell welcome, migrated cinematic, replay, VPN panel and held error transitions");
 
 Check(ShellCommand.Parse("""{"action":"settings"}""", toolbar:true) != null &&
       ShellCommand.Parse("""{"action":"settings"}""", toolbar:false) == null &&
       ShellCommand.Parse("""{"action":"set","key":"theme","value":false}""", toolbar:true) == null &&
       ShellCommand.Parse("""{"action":"vpnConnect","index":-1}""", toolbar:false) == null &&
       ShellCommand.Parse("""{"action":"updates","extra":0}""", toolbar:false) == null, "unexpected shell command");
-Check(ShellCommand.Parse("""{"action":"cinematicDone"}""", toolbar:false) != null &&
-      ShellCommand.Parse("""{"action":"cinematicDone"}""", toolbar:true) == null &&
-      ShellCommand.Parse("""{"action":"cinematicDone","extra":0}""", toolbar:false) == null, "cinematic bridge command escaped allowlist");
+foreach (var reason in new[] { "ended", "skip", "reducedMotion", "unavailable" })
+    Check(ShellCommand.Parse(System.Text.Json.JsonSerializer.Serialize(new { action = "cinematicDone", reason }), toolbar:false)?.Reason == reason,
+        "valid cinematic reason rejected");
+Check(ShellCommand.Parse("""{"action":"cinematicDone","reason":"ended"}""", toolbar:true) == null &&
+      ShellCommand.Parse("""{"action":"cinematicDone"}""", toolbar:false) == null &&
+      ShellCommand.Parse("""{"action":"cinematicDone","reason":"bogus"}""", toolbar:false) == null &&
+      ShellCommand.Parse("""{"action":"cinematicDone","reason":"skip","extra":0}""", toolbar:false) == null, "cinematic bridge command escaped allowlist");
+Check(ShellCommand.Parse("""{"action":"cinematicReplay"}""", toolbar:false) != null &&
+      ShellCommand.Parse("""{"action":"cinematicReplay"}""", toolbar:true) == null &&
+      ShellCommand.Parse("""{"action":"cinematicReplay","url":"file:///tmp/test"}""", toolbar:false) == null, "cinematic replay command escaped scope");
 Check(ShellCommand.Parse("""{"action":"cinematicMedia"}""", toolbar:false) != null &&
       ShellCommand.Parse("""{"action":"cinematicMedia"}""", toolbar:true) == null &&
       ShellCommand.Parse("""{"action":"cinematicMedia","url":"file:///tmp/test"}""", toolbar:false) == null, "cinematic media bridge must accept no path or payload");
@@ -203,12 +220,18 @@ Console.WriteLine("PASS isolated UI receives server display values without endpo
 
 var gate = new UpdateGateHarness();
 var firstCheck = gate.Check();
+var migratedGate = new UpdateGateHarness(welcomeSeen: true);
+var migratedCheck = migratedGate.Check();
 await gate.Check(); // second scheduling request exits before the delay
 using var gateCancellation = new CancellationTokenSource();
 var abandonedGate = new UpdateGateHarness();
 var abandonedCheck = abandonedGate.Check(gateCancellation.Token);
 await Task.Delay(4200); // production four-second startup delay has elapsed
 Check(gate.Count == 0 && !firstCheck.IsCompleted, "update check interrupted cinematic");
+Check(migratedGate.Count == 0 && !migratedCheck.IsCompleted, "update check interrupted migrated cinematic");
+migratedGate.AdvanceIntro();
+await migratedCheck.WaitAsync(TimeSpan.FromSeconds(2));
+Check(migratedGate.Count == 1 && migratedGate.WelcomeSeen, "migrated cinematic did not release updater");
 gate.AdvanceWelcome(); // cannot accept welcome while the cinematic is still active
 Check(!gate.WelcomeSeen, "cinematic unexpectedly accepted welcome");
 gate.AdvanceIntro();

@@ -85,8 +85,6 @@
       '.searchItem',
       '.visualSound'
     ].join(','),
-    rightRail: '.stream__right, .sidebarModule, .relatedSounds, .l-sidebar-right',
-    comments: '.commentsList, [class*="commentsList"]',
     promos: '.header__goUpsell, .premiumNudge, .adsBox, [class*="upsell" i], [class*="promo" i], [class*="promoted" i], [class*="premium-nudge" i]',
     ads: [
       '[class*="adBanner" i]',
@@ -402,8 +400,100 @@ html.dc-rounded [data-dc-playerbar] [data-dc-artwork] { border-radius: 7px !impo
 @media (hover: hover) {
   html.dc-hover [data-dc-card]:hover [data-dc-artwork] { filter: brightness(1.04); }
 }
-html.dc-noads :is([data-dc-ad],[data-dc-promo]),html.dc-focus :is([data-dc-right-rail],[data-dc-comments],[data-dc-promo]) { display: none !important; }
-html.dc-focus .l-fluid-fixed:has(> [data-dc-right-rail]) > .l-main { margin-inline-end: 0 !important; width: auto !important; }
+html.dc-noads :is([data-dc-ad],[data-dc-promo]) { display: none !important; }
+
+/* Focus is a CSS-only, reversible projection of a live page. Do not tag
+   nodes: SoundCloud reuses them with different classes in SPA transitions.
+   Predicates are exact semantic classes/IDs, never a generic "sidebar",
+   "promo" or "comments" substring. Navigation, account/login, dialogs and
+   the actual playback dock remain reachable even inside a nominal rail. */
+html.dc-focus :is(.l-sidebar-right,.stream__right,.stream__sidebar,.listenDetails__sidebar,.listenDetails__right,
+  .search__right,.searchPage__right,.collection__right,aside.l-fixed-right,
+  aside.sidebarModule,aside.relatedSounds,[role="complementary"].sidebarModule,
+  [data-testid="right-sidebar"],[data-testid="right-rail"],[data-testid="recommendations-sidebar"],
+  .commentsList,.commentsList__wrapper,.commentsList__container,.commentList,.commentsSection,
+  .commentSection,.listenDetails__comments,.listenDetails__commentSection,.sound__comments,.commentForm,
+  [data-testid="comments-list"],[data-testid="comment-list"],[data-testid="comments-section"],[data-testid="comment-form"]):not(:where(header.header,[role="banner"],nav,[role="navigation"],.playControls,[data-testid="play-controls"],[role="dialog"],[aria-modal="true"]) *):not(:where(header.header,[role="banner"],nav,[role="navigation"],.l-sidebar-left,.l-nav,
+  .search__sidebar,.search__filters,.searchPage__filters,.collectionNav,.header__navMenu,
+  .playControls,[data-testid="play-controls"],[role="dialog"],[aria-modal="true"],
+  .header__login,.header__signIn,.header__signUp,.signIn,.signUp,.signin,.signup,.login,.loginForm,.signInForm,.signUpForm,
+  [data-testid="sign-in"],[data-testid="sign-up"],[data-testid="login"],[data-testid="signup"],
+  [aria-label="Sign in" i],[aria-label="Log in" i],[aria-label="Sign up" i],
+  [aria-label="Войти" i],[aria-label="Регистрация" i],
+  [title="Sign in" i],[title="Log in" i],[title="Sign up" i],
+  a[href^="/signin"],a[href^="/sign-in"],a[href^="/login"],a[href^="/signup"],a[href^="/sign-up"],
+  a[href^="https://secure.soundcloud.com/connect"],input[type="password"])):not(:has(:where(header.header,[role="banner"],nav,[role="navigation"],.l-sidebar-left,.l-nav,
+  .search__sidebar,.search__filters,.searchPage__filters,.collectionNav,.header__navMenu,
+  .playControls,[data-testid="play-controls"],[role="dialog"],[aria-modal="true"],
+  .header__login,.header__signIn,.header__signUp,.signIn,.signUp,.signin,.signup,.login,.loginForm,.signInForm,.signUpForm,
+  [data-testid="sign-in"],[data-testid="sign-up"],[data-testid="login"],[data-testid="signup"],
+  [aria-label="Sign in" i],[aria-label="Log in" i],[aria-label="Sign up" i],
+  [aria-label="Войти" i],[aria-label="Регистрация" i],
+  [title="Sign in" i],[title="Log in" i],[title="Sign up" i],
+  a[href^="/signin"],a[href^="/sign-in"],a[href^="/login"],a[href^="/signup"],a[href^="/sign-up"],
+  a[href^="https://secure.soundcloud.com/connect"],input[type="password"]))) {
+  display: none !important;
+}
+
+/* Reclaim reserved space only when a recognized main column has an adjacent
+   hidden right rail. Never squeeze another rail that has protected actions.
+   CSS nesting (supported on WKWebView macOS 14+ and Evergreen WebView2)
+   keeps the layout predicate identical for every sizing rule. */
+html.dc-focus :is(.l-fluid-fixed,.l-container,.l-content,.stream,.stream__layout,.stream__content,
+  .listenDetails,.listenDetails__layout,.listenDetails__content,.search,.search__layout,.search__content,
+  .searchPage,.searchPage__layout,.collection,.collection__layout):has(> :is(.l-main,.stream__main,.stream__left,.listenDetails__main,.listenDetails__left,
+    .search__main,.search__results,.searchPage__main,.searchPage__results,.collection__main)):has(> :is(.l-sidebar-right,.stream__right,.stream__sidebar,.listenDetails__sidebar,.listenDetails__right,
+  .search__right,.searchPage__right,.collection__right,aside.l-fixed-right,
+  aside.sidebarModule,aside.relatedSounds,[role="complementary"].sidebarModule,
+  [data-testid="right-sidebar"],[data-testid="right-rail"],[data-testid="recommendations-sidebar"])):not(:where(header.header,[role="banner"],nav,[role="navigation"],.playControls,[data-testid="play-controls"],[role="dialog"],[aria-modal="true"]) *):not(:has(> :is(.l-sidebar-right,.stream__right,.stream__sidebar,.listenDetails__sidebar,.listenDetails__right,
+  .search__right,.searchPage__right,.collection__right,aside.l-fixed-right,
+  aside.sidebarModule,aside.relatedSounds,[role="complementary"].sidebarModule,
+  [data-testid="right-sidebar"],[data-testid="right-rail"],[data-testid="recommendations-sidebar"]):where(header.header,[role="banner"],nav,[role="navigation"],.l-sidebar-left,.l-nav,
+  .search__sidebar,.search__filters,.searchPage__filters,.collectionNav,.header__navMenu,
+  .playControls,[data-testid="play-controls"],[role="dialog"],[aria-modal="true"],
+  .header__login,.header__signIn,.header__signUp,.signIn,.signUp,.signin,.signup,.login,.loginForm,.signInForm,.signUpForm,
+  [data-testid="sign-in"],[data-testid="sign-up"],[data-testid="login"],[data-testid="signup"],
+  [aria-label="Sign in" i],[aria-label="Log in" i],[aria-label="Sign up" i],
+  [aria-label="Войти" i],[aria-label="Регистрация" i],
+  [title="Sign in" i],[title="Log in" i],[title="Sign up" i],
+  a[href^="/signin"],a[href^="/sign-in"],a[href^="/login"],a[href^="/signup"],a[href^="/sign-up"],
+  a[href^="https://secure.soundcloud.com/connect"],input[type="password"]))):not(:has(> :is(.l-sidebar-right,.stream__right,.stream__sidebar,.listenDetails__sidebar,.listenDetails__right,
+  .search__right,.searchPage__right,.collection__right,aside.l-fixed-right,
+  aside.sidebarModule,aside.relatedSounds,[role="complementary"].sidebarModule,
+  [data-testid="right-sidebar"],[data-testid="right-rail"],[data-testid="recommendations-sidebar"]) :where(header.header,[role="banner"],nav,[role="navigation"],.l-sidebar-left,.l-nav,
+    .search__sidebar,.search__filters,.searchPage__filters,.collectionNav,.header__navMenu,
+    .playControls,[data-testid="play-controls"],[role="dialog"],[aria-modal="true"],
+    .header__login,.header__signIn,.header__signUp,.signIn,.signUp,.signin,.signup,.login,.loginForm,.signInForm,.signUpForm,
+    [data-testid="sign-in"],[data-testid="sign-up"],[data-testid="login"],[data-testid="signup"],
+    [aria-label="Sign in" i],[aria-label="Log in" i],[aria-label="Sign up" i],
+    [aria-label="Войти" i],[aria-label="Регистрация" i],
+    [title="Sign in" i],[title="Log in" i],[title="Sign up" i],
+    a[href^="/signin"],a[href^="/sign-in"],a[href^="/login"],a[href^="/signup"],a[href^="/sign-up"],
+    a[href^="https://secure.soundcloud.com/connect"],input[type="password"]))) {
+  & > :is(.l-main,.stream__main,.stream__left,.listenDetails__main,.listenDetails__left,
+    .search__main,.search__results,.searchPage__main,.searchPage__results,.collection__main) {
+    float: none !important;
+    width: auto !important; inline-size: auto !important;
+    min-width: 0 !important; min-inline-size: 0 !important;
+    max-width: none !important; max-inline-size: none !important;
+    margin-inline-end: 0 !important; padding-inline-end: 0 !important;
+    flex: 1 1 auto !important; justify-self: stretch !important; align-self: stretch !important;
+  }
+  /* One content column: remove the empty grid track, not just its child. */
+  &:not(:has(> :is(.l-sidebar-left,.l-nav,.search__sidebar,.search__filters,.searchPage__filters,
+      .collectionNav,nav,[role="navigation"]))) {
+    grid-template-columns: minmax(0,1fr) !important;
+    column-gap: 0 !important;
+    & > :is(.l-main,.stream__main,.stream__left,.listenDetails__main,.listenDetails__left,
+    .search__main,.search__results,.searchPage__main,.searchPage__results,.collection__main) { grid-column: 1 / -1 !important; }
+  }
+  /* Search/library navigation on the left keeps its own column. */
+  &:has(> :is(.l-sidebar-left,.l-nav,.search__sidebar,.search__filters,.searchPage__filters,
+      .collectionNav,nav,[role="navigation"])) > :is(.l-main,.stream__main,.stream__left,.listenDetails__main,.listenDetails__left,
+    .search__main,.search__results,.searchPage__main,.searchPage__results,.collection__main) {
+    grid-column: 2 / -1 !important;
+  }
+}
 html.dc-modern :is([data-dc-header],[data-dc-playerbar],[data-dc-card],.userInfo,.fullListenHero,.soundHero,.profileHeader,.l-nav,.collectionSection__top,.dropdownMenu,.popover,[role="menu"],[role="dialog"]) :focus-visible {
   outline: 2px solid var(--dc-focus-ring) !important; outline-offset: 2px;
 }
@@ -464,8 +554,6 @@ html.dc-modern .playControls__buttons .playControl { border-color:var(--dc-accen
     markPlayerBar(scope);
     markAll(scope, selectors.artwork, 'data-dc-artwork');
     markAll(scope, selectors.card, 'data-dc-card');
-    markAll(scope, selectors.rightRail, 'data-dc-right-rail');
-    markAll(scope, selectors.comments, 'data-dc-comments');
     markAll(scope, selectors.promos, 'data-dc-promo');
     markAll(scope, selectors.ads, 'data-dc-ad');
   }
@@ -1773,6 +1861,12 @@ html.dc-modern .playControls__buttons .playControl { border-color:var(--dc-accen
     else systemDark?.addListener?.(applyAppearance);
     if (typeof ResizeObserver !== 'function') window.addEventListener('resize', readChromeHeights);
     addStyle();
+    // In-place reinjection from an earlier engine may leave stale focus
+    // markers behind. Focus now follows the current DOM via CSS only.
+    document.querySelectorAll('[data-dc-right-rail],[data-dc-comments]').forEach(node => {
+      node.removeAttribute('data-dc-right-rail');
+      node.removeAttribute('data-dc-comments');
+    });
     const observeTarget = document.body || root;
     state.observer = new MutationObserver(records => {
       const batch = [];

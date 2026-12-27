@@ -26,6 +26,7 @@
 
   <main id="cinematic" aria-label="Заставка DieCloud" hidden>
     <video id="cinematic-film" aria-hidden="true" playsinline preload="none" disablepictureinpicture></video>
+    <p id="cinematic-loading" role="status">DieCloud</p>
     <button id="cinematic-mute" type="button" aria-label="Выключить звук заставки" aria-pressed="false" title="Выключить звук заставки">Звук включён</button>
     <button id="cinematic-skip" type="button" aria-label="Пропустить заставку">Пропустить <kbd aria-hidden="true">Esc</kbd></button>
   </main>
@@ -113,12 +114,11 @@
         <h2>Прослушивание</h2>
         <div id="listening" class="card"></div>
         <h2>Discord</h2>
-        <div class="card">
+        <div class="card presence-card">
           <div id="presence"></div>
-          <div class="field">
-            <label for="discord">Client ID <span>необязательно</span></label>
-            <input id="discord" type="text" inputmode="numeric" placeholder="1305221998971486258" maxlength="20" spellcheck="false" autocomplete="off">
-            <small id="discord-note">Оставьте поле пустым для стандартного ID.</small>
+          <div class="presence-state">
+            <span id="discord-connection"><i aria-hidden="true"></i><strong>Выключено</strong></span>
+            <p id="discord-note" role="status" aria-live="polite">Включите статус, чтобы показать музыку в профиле Discord.</p>
           </div>
         </div>
         <h2>О приложении</h2>
@@ -126,6 +126,8 @@
           <div class="product"><i data-icon="wave"></i>DieCloud <span class="version"></span></div>
           <p>Плеер SoundCloud для macOS и Windows<br>Разработчик — siemens</p>
           <button data-action="updates" class="secondary"><i data-icon="refresh"></i>Проверить обновления</button>
+          <button data-action="cinematicReplay" class="secondary"><i data-icon="play"></i>Посмотреть заставку</button>
+          <small id="cinematic-note" hidden>Системная настройка уменьшения движения включена. Видео не воспроизводится.</small>
         </div>
       </section>
       <section id="vpn" role="tabpanel" aria-labelledby="tab-vpn" hidden>

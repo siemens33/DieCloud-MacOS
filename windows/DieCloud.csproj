@@ -13,7 +13,7 @@
     <AssemblyCompany>siemens</AssemblyCompany>
     <AssemblyDescription>DieCloud</AssemblyDescription>
     <!-- Keep in sync with the checked Info.plist release version. -->
-    <Version>5.2.1</Version>
+    <Version>5.2.2</Version>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
     <DefaultItemExcludes>$(DefaultItemExcludes);build/**</DefaultItemExcludes>

@@ -185,12 +185,19 @@ final class NowPlayingController: NSObject, WKScriptMessageHandler {
             case "mediaAction":
                 self.lastRemoteCommandUptime = ProcessInfo.processInfo.systemUptime
             case "escape": self.onEscapePressed?()
-            case "playerMissing": self.onPlayerMissing?()
+            case "playerMissing": self.clearDiscordPlayback(); self.onPlayerMissing?()
             case "playerFound": self.onPlayerFound?()
             default: break
             }
         }
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    /// Navigation and missing-player recovery cannot leave an old Discord status.
+    func clearDiscordPlayback() {
+        discordPlayback = DiscordRPC.Playback()
+        hasState = false
+        onPlaybackChanged?(discordPlayback)
     }
 
     // MARK: - Состояние из страницы

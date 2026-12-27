@@ -14,7 +14,22 @@ final class DiscordRPC {
     }
 
     private let queue = DispatchQueue(label: "app.diecloude.discord-rpc")
-    private var clientID: String
+    private let clientID = SettingsState.defaultDiscordClientID
+    private(set) var status = "off"
+    var onStatusChanged: ((String) -> Void)?
+    private var lastStart: Double?
+    private var lastDuration: Double = 0
+    private var lastNonce: String?
+    private var hadEndpoint = false
+    private var stopPending = false
+
+    private func setStatus(_ value: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.status != value else { return }
+            self.status = value
+            self.onStatusChanged?(value)
+        }
+    }
     private var enabled = false
     private var connection: NWConnection?
     private var retry: DispatchWorkItem?
@@ -28,10 +43,8 @@ final class DiscordRPC {
     private var lastActivity = ""
     private var lastSentAt = Date.distantPast
 
-    init(clientID: String = "") {
-        let saved = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effective = !saved.isEmpty ? saved : (Profile.defaults.string(forKey: "DiscordClientID")?.trimmingCharacters(in: .whitespacesAndNewlines).filter(\.isNumber) ?? "")
-        self.clientID = !effective.isEmpty ? effective : SettingsState.defaultDiscordClientID
+    init(socketPaths overrides: [String]? = nil) {
+        if let overrides { socketPaths = overrides; return }
         let env = ProcessInfo.processInfo.environment
         var directories: [String] = []
         for directory in [env["XDG_RUNTIME_DIR"], env["TMPDIR"], env["TMP"], env["TEMP"], "/tmp"] {
@@ -45,39 +58,33 @@ final class DiscordRPC {
         }
     }
 
-    func setClientID(_ value: String) {
-        queue.async {
-            let digits = value.trimmingCharacters(in: .whitespacesAndNewlines).filter(\.isNumber)
-            let newID = digits.isEmpty ? SettingsState.defaultDiscordClientID : digits
-            guard self.clientID != newID else { return }
-            self.clientID = newID
-            if self.enabled {
-                if self.ready { self.sendActivity(nil) }
-                self.disconnect()
-                guard !self.clientID.isEmpty, self.clientID.allSatisfy({ $0.isASCII && $0.isNumber }) else {
-                    NSLog("DieCloud: configure a numeric DiscordClientID before enabling Discord RPC")
-                    return
-                }
-                self.socketIndex = 0
-                self.connect()
-            }
-        }
-    }
-
     func setEnabled(_ value: Bool) {
-        queue.async {
+        queue.async { [self] in
             guard self.enabled != value else { return }
             self.enabled = value
             if value {
-                guard !self.clientID.isEmpty, self.clientID.allSatisfy({ $0.isASCII && $0.isNumber }) else {
-                    NSLog("DieCloud: configure a numeric DiscordClientID before enabling Discord RPC")
-                    return
-                }
+                if self.stopPending { self.disconnect() }
                 self.socketIndex = 0
+                self.hadEndpoint = false
+                self.setStatus("connecting")
                 self.connect()
             } else {
-                if self.ready { self.sendActivity(nil) }
-                self.disconnect()
+                self.setStatus("off")
+                if self.ready {
+                    self.stopPending = true
+                    self.retry?.cancel()
+                    self.ready = false
+                    let current = self.generation
+                    self.sendActivity(nil) { [weak self] in
+                        guard let self, self.generation == current, !self.enabled else { return }
+                        self.disconnect()
+                    }
+                    // Bound the shutdown even when the desktop won't consume the packet.
+                    self.queue.asyncAfter(deadline: .now()+0.35) { [weak self] in
+                        guard let self, self.generation == current, !self.enabled else { return }
+                        self.disconnect()
+                    }
+                } else { self.disconnect() }
             }
         }
     }
@@ -91,7 +98,23 @@ final class DiscordRPC {
 
     private func connect() {
         guard enabled, connection == nil else { return }
+        // Avoid delaying the search across absent socket paths. Discord can
+        // live under TMPDIR or /tmp, and can restart on any of ten indices.
+        while socketIndex < socketPaths.count && !FileManager.default.fileExists(atPath: socketPaths[socketIndex]) {
+            socketIndex += 1
+        }
+        if socketIndex == socketPaths.count {
+            setStatus(hadEndpoint ? "error" : "desktopMissing")
+            socketIndex = 0
+            hadEndpoint = false
+            let work = DispatchWorkItem { [weak self] in self?.connect() }
+            retry = work
+            queue.asyncAfter(deadline: .now() + 5, execute: work)
+            return
+        }
         let path = socketPaths[socketIndex]
+        hadEndpoint = true
+        setStatus("connecting")
         let connection = NWConnection(to: .unix(path: path), using: .tcp)
         self.connection = connection
         generation += 1
@@ -135,12 +158,18 @@ final class DiscordRPC {
             switch opcode {
             case 1:
                 if let object = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any],
-                   object["evt"] as? String == "READY" {
-                    ready = true
-                    connectionTimeout?.cancel()
-                    connectionTimeout = nil
-                    lastActivity = ""
-                    publish()
+                   let event = object["evt"] as? String {
+                    if event == "READY", !ready, enabled {
+                        ready = true
+                        connectionTimeout?.cancel()
+                        connectionTimeout = nil
+                        lastActivity = ""
+                        lastStart = nil
+                        setStatus("connected")
+                        publish()
+                    } else if event == "ERROR", enabled, !ready || object["nonce"] as? String == lastNonce {
+                        return false
+                    }
                 }
             case 2: return false
             case 3: sendFrame(opcode: 4, data: payload)
@@ -151,47 +180,50 @@ final class DiscordRPC {
     }
 
     private func publish() {
-        guard ready else { return }
-        guard playback.playing, !playback.title.isEmpty else {
-            if lastActivity != "clear" { sendActivity(nil); lastActivity = "clear" }
+        guard ready, enabled else { return }
+        let title = playback.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let artist = playback.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard playback.playing, !title.isEmpty else {
+            if lastActivity != "clear" { sendActivity(nil); lastActivity = "clear"; lastStart = nil }
             return
         }
-        var activity: [String: Any] = ["details": String(playback.title.prefix(128)),
-                                       "state": String((playback.artist.isEmpty ? "SoundCloud" : playback.artist).prefix(128))]
-        // Playback metadata comes from the logged-in WebView UI, not from an
-        // affirmative public-sharing record. Never infer visibility from a URL.
-        let links = DiscordPresenceLinks.minimize(track: playback.trackURL, artwork: playback.artwork,
-                                                  verifiedPublic: false)
-        if let trackURL = links.track {
-            activity["buttons"] = [["label": "Open on SoundCloud", "url": trackURL]]
-        }
-        if let artwork = links.artwork {
-            activity["assets"] = ["large_image": artwork]
-        }
-        let position = playback.position.isFinite ? max(0, playback.position) : 0
-        let duration = playback.duration.isFinite ? max(0, playback.duration) : 0
-        let key = "\(playback.title)\n\(playback.artist)\n\(links.artwork ?? "")\n\(links.track ?? "")\n\(duration)"
-        // Normal progress updates should not flood Discord; resend periodically to account for seeks.
-        if key == lastActivity && Date().timeIntervalSince(lastSentAt) < 15 { return }
-        if duration > position && duration < 604800 {
-            let now = Date().timeIntervalSince1970
-            activity["timestamps"] = ["start": Int(now - position), "end": Int(now + duration - position)]
+        // Keep private track URLs/artwork local; no implied public visibility.
+        // Track location participates only in local identity/deduplication.
+        var activity: [String: Any] = ["details": String(title.prefix(128)),
+                                      "state": String((artist.isEmpty ? "SoundCloud" : artist).prefix(128)),
+                                      "type": 2]
+        let position = playback.position.isFinite ? min(604799, max(0, playback.position)) : 0
+        let duration = playback.duration.isFinite ? min(604800, max(0, playback.duration)) : 0
+        let key = "\(title)\n\(artist)\n\(playback.trackURL)"
+        let now = Date().timeIntervalSince1970
+        let start: Double? = duration > position && duration < 604800 ? now - position : nil
+        let drift = (start != nil && lastStart != nil) ? abs(start! - lastStart!) : 0
+        guard key != lastActivity || abs(duration-lastDuration) > 1 ||
+            (start != nil) != (lastStart != nil) || drift > 2.5 else { return }
+        // Preserve immediate track/pause changes, coalesce rapid scrub updates.
+        if key == lastActivity && Date().timeIntervalSince(lastSentAt) < 2 { return }
+        if let start {
+            activity["timestamps"] = ["start": Int(start), "end": Int(start + duration)]
         }
         sendActivity(activity)
         lastActivity = key
+        lastStart = start
+        lastDuration = duration
         lastSentAt = Date()
     }
 
-    private func sendActivity(_ activity: [String: Any]?) {
-        sendFrame(opcode: 1, object: ["cmd": "SET_ACTIVITY", "args": ["pid": ProcessInfo.processInfo.processIdentifier, "activity": activity as Any? ?? NSNull()], "nonce": UUID().uuidString])
+    private func sendActivity(_ activity: [String: Any]?, completion: (() -> Void)? = nil) {
+        let nonce = UUID().uuidString
+        lastNonce = nonce
+        sendFrame(opcode: 1, object: ["cmd": "SET_ACTIVITY", "args": ["pid": ProcessInfo.processInfo.processIdentifier, "activity": activity as Any? ?? NSNull()], "nonce": nonce], completion: completion)
     }
 
-    private func sendFrame(opcode: UInt32, object: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
-        sendFrame(opcode: opcode, data: data)
+    private func sendFrame(opcode: UInt32, object: [String: Any], completion: (() -> Void)? = nil) {
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { completion?(); return }
+        sendFrame(opcode: opcode, data: data, completion: completion)
     }
 
-    private func sendFrame(opcode: UInt32, data: Data) {
+    private func sendFrame(opcode: UInt32, data: Data, completion: (() -> Void)? = nil) {
         var op = opcode.littleEndian
         var length = UInt32(data.count).littleEndian
         var frame = Data(bytes: &op, count: 4)
@@ -199,8 +231,9 @@ final class DiscordRPC {
         frame.append(data)
         let current = generation
         connection?.send(content: frame, completion: .contentProcessed { [weak self] error in
-            guard let self, error != nil else { return }
-            self.reconnect(generation: current)
+            guard let self, self.generation == current else { return }
+            if error != nil { self.reconnect(generation: current) }
+            else { completion?() }
         })
     }
 
@@ -208,10 +241,10 @@ final class DiscordRPC {
         guard self.generation == generation else { return }
         disconnect()
         guard enabled, !socketPaths.isEmpty else { return }
-        socketIndex = (socketIndex + 1) % socketPaths.count
+        socketIndex += 1
         let work = DispatchWorkItem { [weak self] in self?.connect() }
         retry = work
-        queue.asyncAfter(deadline: .now() + (socketIndex == 0 ? 8 : 1.0), execute: work)
+        queue.asyncAfter(deadline: .now() + 0.1, execute: work)
     }
 
     private func disconnect() {
@@ -224,6 +257,9 @@ final class DiscordRPC {
         connection?.cancel()
         connection = nil
         ready = false
+        stopPending = false
+        lastNonce = nil
+        lastStart = nil
         buffer.removeAll()
         lastActivity = ""
     }

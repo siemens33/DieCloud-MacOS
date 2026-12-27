@@ -6,6 +6,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../windows/src/Services/DiscordPresenceLinks.cs" Link="Production/DiscordPresenceLinks.cs" />
+    <Compile Include="../../windows/src/Services/DiscordRPC.cs" Link="Production/DiscordRPC.cs" />
+    <Compile Include="../../windows/src/Models/ShellState.cs" Link="Production/ShellState.cs" />
+    <Compile Include="../../windows/src/Models/SettingsState.cs" Link="Production/SettingsState.cs" />
+    <Compile Include="../../windows/src/Models/VPNServer.cs" Link="Production/VPNServer.cs" />
+    <Compile Include="../../windows/src/Services/SubscriptionParser.cs" Link="Production/SubscriptionParser.cs" />
     <None Update="fixtures.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

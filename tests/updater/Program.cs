@@ -110,7 +110,9 @@ using (var downloads = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppCont
         foreach (var arch in new[]{UpdateArchitecture.X64, UpdateArchitecture.Arm64})
         {
             var json=Encoding.UTF8.GetBytes(item.GetProperty("releases").GetRawText());
-            var selected=UpdateReleasePolicy.Select(json, new UpdateVersion(5,2,0), arch);
+            var current = item.TryGetProperty("current", out var currentValue) ? currentValue.GetString() : "5.2.0";
+            Check(UpdateVersion.TryParse(current, out var installed), "Invalid fixture version");
+            var selected=UpdateReleasePolicy.Select(json, installed, arch);
             var expected=item.GetProperty("available").GetBoolean();
             var name=item.GetProperty("name").GetString()!;
             Check((selected.Status==UpdateStatus.Available)==expected,name);
@@ -118,7 +120,7 @@ using (var downloads = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppCont
             {
                 Check(selected.Package?.AssetBytes==333,name);
                 Check(selected.Package?.ManifestUrl?.AbsoluteUri ==
-                      (item.GetProperty("manifest").GetBoolean() ? baseUrl+"v5.2.1/SHA256SUMS.txt" : null),name);
+                      (item.GetProperty("manifest").GetBoolean() ? baseUrl + (item.TryGetProperty("tag", out var tag) ? tag.GetString() : "v5.2.1") + "/SHA256SUMS.txt" : null),name);
             }
             passed++;
         }

@@ -30,9 +30,15 @@ public sealed class UpdateManager
         Client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
     }
 
-    public async Task CheckForUpdatesAsync(Window owner, bool silentWhenCurrent, CancellationToken cancellationToken = default)
+    public async Task CheckForUpdatesAsync(Window owner, bool silentWhenCurrent, CancellationToken cancellationToken = default,
+                                           Func<CancellationToken, Task>? waitToPresent = null)
     {
         bool CanPresent() => !cancellationToken.IsCancellationRequested && owner.IsLoaded;
+        async Task<bool> WaitToPresent()
+        {
+            if (waitToPresent != null) await waitToPresent(cancellationToken);
+            return CanPresent();
+        }
 
         if (!CanPresent()) return;
         if (_checking)
@@ -67,7 +73,7 @@ public sealed class UpdateManager
             if (!CanPresent()) return;
             if (!response.IsSuccessStatusCode)
             {
-                if (_requestedDetails)
+                if (_requestedDetails && await WaitToPresent())
                 {
                     string message = response.StatusCode switch
                     {
@@ -84,7 +90,7 @@ public sealed class UpdateManager
             var json = await response.Content.ReadAsByteArrayAsync(cancellationToken);
             if (!CanPresent()) return;
             var selection = await Task.Run(() => UpdateReleasePolicy.Select(json, current, architecture), cancellationToken);
-            if (!CanPresent()) return;
+            if (!await WaitToPresent()) return;
             if (selection.Package is { } package)
             {
                 // Keep _checking true during the modal: repeated timer/menu requests
@@ -103,7 +109,14 @@ public sealed class UpdateManager
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or System.IO.IOException)
         {
             if (CanPresent() && _requestedDetails)
-                ShowMessage(owner, "Не удалось проверить обновления", "Проверьте подключение к интернету и повторите попытку позже.");
+            {
+                try
+                {
+                    if (await WaitToPresent())
+                        ShowMessage(owner, "Не удалось проверить обновления", "Проверьте подключение к интернету и повторите попытку позже.");
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            }
         }
         finally
         {

@@ -15,3 +15,6 @@ foreach (var fixture in document.RootElement.EnumerateArray())
     count++;
 }
 Console.WriteLine($".NET Discord URL policy: {count} offline scenarios passed.");
+
+// Exercise the real transport against a uniquely named local mock pipe, never Discord.
+await RpcProtocolChecks.Run();

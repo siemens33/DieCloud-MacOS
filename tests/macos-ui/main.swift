@@ -66,15 +66,23 @@ private struct Failure: Error, CustomStringConvertible {
     try require(DefaultsKey.hasSeenWelcome(defaults) && model.accent == "blue" && model.appearance == .dark &&
                 !model.value(for:"theme") && abs(model.volume-0.35)<0.001 && model.equalizerBands[0]==2,
                 "Pre-5.2 preferences were lost")
-    try require(!DefaultsKey.claimCinematic(defaults, reduceMotion: false), "Upgrade must not replay cinematic")
-    defaults.removeObject(forKey:"DieCloudeWelcomeV50Shown")
-    try require(DefaultsKey.claimCinematic(defaults, reduceMotion: false), "Fresh cinematic must be available")
-    try require(!DefaultsKey.hasSeenWelcome(defaults) && !DefaultsKey.claimCinematic(defaults, reduceMotion: false),
-                "Cinematic must be reserved without completing the welcome")
-    defaults.removeObject(forKey:DefaultsKey.cinematic)
+    for version in [500,501,502,503] { defaults.set(true, forKey:"DieCloudeWelcomeV\(version)Shown") }
+    defaults.set(true, forKey:DefaultsKey.cinematic) // 5.2.1's premature legacy reservation.
+    try require(DefaultsKey.claimCinematic(defaults, reduceMotion: false),
+                "Upgrade with legacy welcome/film marker must offer approved movie")
+    try require(DefaultsKey.hasSeenWelcome(defaults) && defaults.bool(forKey:DefaultsKey.approvedCinematicAttempted) &&
+                !defaults.bool(forKey:DefaultsKey.approvedCinematicConsumed) &&
+                !DefaultsKey.claimCinematic(defaults, reduceMotion: false), "Attempt must not consume or repeat a failed film")
+    DefaultsKey.consumeCinematic(defaults)
+    try require(defaults.bool(forKey:DefaultsKey.approvedCinematicConsumed) && !DefaultsKey.claimCinematic(defaults, reduceMotion: false),
+                "A successful or explicitly skipped film must not repeat")
+    for version in [50,500,501,502,503] { defaults.removeObject(forKey:"DieCloudeWelcomeV\(version)Shown") }
+    defaults.removeObject(forKey:DefaultsKey.approvedCinematicAttempted)
+    defaults.removeObject(forKey:DefaultsKey.approvedCinematicConsumed)
     try require(!DefaultsKey.claimCinematic(defaults, reduceMotion: true) &&
-                defaults.bool(forKey:DefaultsKey.cinematic) && !DefaultsKey.hasSeenWelcome(defaults),
-                "Reduced motion should consume only the cinematic")
+                defaults.bool(forKey:DefaultsKey.approvedCinematicAttempted) &&
+                defaults.bool(forKey:DefaultsKey.approvedCinematicConsumed) &&
+                !DefaultsKey.hasSeenWelcome(defaults), "Reduced motion should consume only the movie")
     // In-memory round trip only: do not open the user's Keychain or installed VPN data.
     let server = VPNServer(name:"Local",scheme:"socks",host:"127.0.0.1",port:18080,rawURI:"socks://127.0.0.1:18080")
     let profile = VPNProfile(key:"local-test-only",servers:[server],selectedURI:server.rawURI)
@@ -155,35 +163,69 @@ private struct Failure: Error, CustomStringConvertible {
     try updateOfferFixture()
     try await eventually("real NSWindow") { mainWindow() != nil }
     guard let window = mainWindow() else { throw Failure("No window") }
-    // Real NSWindow and web content; don't occupy the user's desktop.
-    window.orderOut(nil)
+    // Keep the isolated window visible briefly: an ordered-out WKWebView can
+    // suspend media and cannot prove that the real H.264 decoder is working.
+    // The test build mutes the movie; no real user playback/profile is touched.
+    window.orderFrontRegardless()
+    let legacyLaunch = CommandLine.arguments.contains("--legacy-cinematic-fixture")
     let toolbar = try web(window, "toolbar"), panel = try web(window, "panel")
     let player = try web(window, "player")
     try require([toolbar,panel,player].allSatisfy { !$0.configuration.websiteDataStore.isPersistent },
                 "Smoke would access a persistent WebKit data store")
-    try await waitDOM(panel, "intro or welcome", """
-        document.getElementById('cinematic')?.hidden === false || document.getElementById('welcome')?.hidden === false
+    try await waitDOM(panel, "cinematic or normal startup", """
+        document.getElementById('cinematic')?.hidden === false ||
+        document.getElementById('welcome')?.hidden === false ||
+        document.getElementById('error')?.hidden === false
         """)
-    if (try await panel.evaluateJavaScript("document.getElementById('cinematic')?.hidden === false") as? Bool) == true {
+    let webReducedMotion = (try await panel.evaluateJavaScript("matchMedia('(prefers-reduced-motion: reduce)').matches") as? Bool) == true
+    let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || webReducedMotion
+    if reducedMotion {
+        print("PASS cinematic omitted by system reduced-motion policy")
+    } else {
+        try await waitDOM(panel, "actual WKWebView cinematic playback", """
+            (() => { const f=document.getElementById('cinematic-film');
+                     return !document.getElementById('cinematic').hidden && f.readyState >= 2 &&
+                         f.currentTime > 0.1 && f.videoWidth === 1280 && f.videoHeight === 720 && !f.paused })()
+            """)
+        let audioEvidence = try await panel.evaluateJavaScript("""
+            (()=>{const f=document.getElementById('cinematic-film');return {
+                tracks: typeof f.audioTracks?.length==='number' ? f.audioTracks.length : -1,
+                time:f.currentTime, muted:f.muted}})()
+            """) as? [String:Any]
+        if let tracks = audioEvidence?["tracks"] as? Int, tracks >= 0 {
+            try require(tracks > 0, "Movie decoder exposed no audio track")
+        }
+        try require(audioEvidence?["muted"] as? Bool == true, "Smoke must not play audio on owner's desktop")
+        print("PASS production WKWebView H.264 playback advanced; audio metadata \(audioEvidence ?? [:])")
         try await action(panel, "document.getElementById('cinematic-skip').click()")
     }
-    try await waitDOM(panel, "welcome", "document.getElementById('welcome')?.hidden === false")
-    try require(Profile.defaults.bool(forKey: DefaultsKey.cinematic) && !DefaultsKey.hasSeenWelcome(Profile.defaults),
-                "Cinematic dismissal must not complete welcome")
-    try await waitDOM(toolbar, "real toolbar", "document.getElementById('toolbar')?.hidden === false")
-    if ProcessInfo.processInfo.environment["DIECLOUD_UI_SNAPSHOTS"] != nil {
-        window.setContentSize(NSSize(width:1100,height:732))
-        window.contentView?.layoutSubtreeIfNeeded()
-        try await waitDOM(panel,"1100-point welcome view","window.innerWidth === 1100")
-        try await capture(panel,"native-welcome")
+    try await eventually("approved movie consumed independently of welcome") {
+        Profile.defaults.bool(forKey:DefaultsKey.approvedCinematicAttempted) &&
+        Profile.defaults.bool(forKey:DefaultsKey.approvedCinematicConsumed)
     }
-    try require(try await panel.evaluateJavaScript("document.querySelector('#welcome .version').textContent") as? String == AppConfig.version,
-                "Welcome version mismatch")
+    try require(DefaultsKey.hasSeenWelcome(Profile.defaults) == legacyLaunch, "Cinematic changed prior welcome state")
+    // Keep an offscreen native window alive until the terminal smoke assertions.
+    window.setFrameOrigin(NSPoint(x: -3000, y: -3000))
+    try require(!DefaultsKey.claimCinematic(Profile.defaults, reduceMotion: false), "Consumed cinematic may replay automatically")
+    try await waitDOM(toolbar, "real toolbar", "document.getElementById('toolbar')?.hidden === false")
+    if !legacyLaunch {
+        try await waitDOM(panel, "welcome", "document.getElementById('welcome')?.hidden === false")
+        if ProcessInfo.processInfo.environment["DIECLOUD_UI_SNAPSHOTS"] != nil {
+            window.setContentSize(NSSize(width:1100,height:732))
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await waitDOM(panel,"1100-point welcome view","window.innerWidth === 1100")
+            try await capture(panel,"native-welcome")
+        }
+        try require(try await panel.evaluateJavaScript("document.querySelector('#welcome .version').textContent") as? String == AppConfig.version,
+                    "Welcome version mismatch")
+        try await action(panel, "document.querySelector('[data-action=welcomeDone]').click()")
+    } else {
+        try await waitDOM(panel, "upgraded profile does not revisit welcome", "document.getElementById('welcome').hidden")
+    }
     try require(player.url == nil && toolbar.url?.absoluteString == "about:blank" &&
                 panel.url?.absoluteString == "about:blank", "Protected startup opened a remote route")
     print(String(format: "INFO launch to rendered native shell: %.0f ms (one isolated run)", (ProcessInfo.processInfo.systemUptime-started)*1000))
-    print("PASS first launch: actual AppKit window, production local toolbar/welcome, isolated WebKit stores")
-    try await action(panel, "document.querySelector('[data-action=welcomeDone]').click()")
+    print("PASS native \(legacyLaunch ? "upgraded" : "fresh") profile: movie and welcome are independent")
     try await waitDOM(panel, "protected error with explicit bypass",
                       "!document.getElementById('error').hidden && !document.querySelector('[data-action=bypass]').hidden")
     try require(DefaultsKey.hasSeenWelcome(Profile.defaults) && player.url == nil, "Welcome or protected startup did not persist")
@@ -264,6 +306,10 @@ MainActor.assumeIsolated {
     else { fatalError("Refusing to start a nonisolated native smoke") }
     // Exercise the real fail-closed startup BEFORE any fixture navigation.
     Profile.defaults.set(true, forKey:"DieCloudeVPNAutoConnect")
+    if CommandLine.arguments.contains("--legacy-cinematic-fixture") {
+        // Mirror the user's pre-5.2.2 welcome flags without reading any actual profile.
+        for version in [500,501,502,503] { Profile.defaults.set(true, forKey:"DieCloudeWelcomeV\(version)Shown") }
+    }
     let app = NSApplication.shared
     _ = app.setActivationPolicy(.prohibited)
     let started = ProcessInfo.processInfo.systemUptime
@@ -281,4 +327,6 @@ MainActor.assumeIsolated {
         }
     }
     withExtendedLifetime(delegate) { app.run() }
+    fputs("FAIL native smoke returned from app.run before terminal assertions\n", stderr)
+    exit(1)
 }

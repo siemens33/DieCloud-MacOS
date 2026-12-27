@@ -114,14 +114,15 @@ for item in downloadFixtures.sizes {
 let bindingJSON = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL.deletingLastPathComponent().appendingPathComponent("download-fixtures.json"))) as! [String: Any]
 for item in bindingJSON["binding"] as! [[String: Any]] {
     let releases = try JSONSerialization.data(withJSONObject: item["releases"]!)
-    let selection = try UpdateReleasePolicy.select(from: releases, for: repository, current: UpdateVersion("5.2.0")!)
+    let installed = UpdateVersion(item["current"] as? String ?? "5.2.0")!
+    let selection = try UpdateReleasePolicy.select(from: releases, for: repository, current: installed)
     let name = item["name"] as! String
     switch selection {
     case .available(let package):
         precondition(item["available"] as? Bool == true, name)
         precondition(package.assetBytes == 333, name)
         let expected = item["manifest"] as? Bool == true
-        precondition(package.manifestURL?.absoluteString == (expected ? baseURL + "v5.2.1/SHA256SUMS.txt" : nil), name)
+        precondition(package.manifestURL?.absoluteString == (expected ? baseURL + (item["tag"] as? String ?? "v5.2.1") + "/SHA256SUMS.txt" : nil), name)
     default:
         precondition(item["available"] as? Bool == false, name)
     }

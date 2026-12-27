@@ -1,9 +1,9 @@
 {
   "name": "diecloud-offline-checks",
-  "version": "5.2.1",
+  "version": "5.2.2",
   "private": true,
   "scripts": {
-    "test": "node --test --test-concurrency=1 dc51-equalizer.test.cjs dc51-layout.test.cjs dc521-player.test.cjs dc52-runtime.test.cjs dc52-shell.test.cjs dc52-player-parity.test.cjs dc521-intro.test.cjs"
+    "test": "node --test --test-concurrency=1 dc51-equalizer.test.cjs dc51-layout.test.cjs dc521-player.test.cjs dc52-runtime.test.cjs dc52-shell.test.cjs dc52-player-parity.test.cjs dc521-intro.test.cjs dc522-focus.test.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"

@@ -60,6 +60,7 @@ jobs:
         run: |
           bash tests/macos-web/run.sh
           bash tests/macos-ui/run.sh
+          bash tests/discord-rpc-macos/run.sh
       - name: Build and inspect universal app and DMG
         id: macos_package
         run: |

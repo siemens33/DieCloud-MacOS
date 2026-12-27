@@ -21,7 +21,7 @@
   }
   const paths = {
     wave: 'M2 10v4m4-9v14m4-10v6m4-13v20m4-15v10m4-7v4',
-    back:'m15 5-7 7 7 7', forward:'m9 5 7 7-7 7', arrow:'M4 12h16m-6-6 6 6-6 6',
+    play:'M8 5v14l11-7z', back:'m15 5-7 7 7 7', forward:'m9 5 7 7-7 7', arrow:'M4 12h16m-6-6 6 6-6 6',
     home:'m3 10 9-7 9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z',
     refresh:'M20 5v5h-5m5 0a8 8 0 1 0-.8 6',
     controls:'M2.5 9v6a4 4 0 0 0 4 4h11a4 4 0 0 0 4-4V9a4 4 0 0 0-4-4h-11a4 4 0 0 0-4 4Zm6 1-2 2 2 2m4 0h5',
@@ -68,7 +68,7 @@
     ['processing','equalizerNormalization','Нормализация','Сглаживает перепады громкости'],
     ['listening','focus','Режим фокуса','Скрывает боковую панель и комментарии'],
     ['listening','adBlock','Режим без рекламы','Фильтрует рекламные запросы и промо'],
-    ['presence','discordRPC','Статус в Discord','Показывает трек и исполнителя в профиле'],
+    ['presence','discordRPC','Статус в Discord','Включает Rich Presence автоматически'],
     ['auto','vpnAutoConnect','Подключаться при запуске']
   ];
   for (const [parent,key,name,hint] of flags) {
@@ -151,16 +151,21 @@
     $('sound-state').textContent = s.equalizerEnabled ? 'Включён' : 'Выключен';
     $('sound-state').classList.toggle('on',!!s.equalizerEnabled);
   }
-  $('discord').onkeydown = event => { if (event.key === 'Enter') event.target.blur(); };
-  $('discord').onchange = event => {
-    const value = event.target.value.trim();
-    if (value && !/^[0-9]{1,20}$/.test(value)) {
-      event.target.value = state.settings.discordClientID || '';
-      notify('Client ID должен содержать только цифры. Сохранено прежнее значение.', 'error');
-      return;
-    }
-    set('discordClientID',value);
+  const discordLabels={
+    off:['Выключено','Один переключатель: после включения DieCloud сам подключится к Discord.'],
+    connecting:['Подключение…','Подключаемся к настольному приложению Discord.'],
+    connected:['Подключено','Во время воспроизведения Discord показывает трек и исполнителя. На паузе статус скрывается.'],
+    desktopMissing:['Discord не запущен','Откройте Discord на компьютере — DieCloud подключится сам.'],
+    error:['Нет связи с Discord','Проверьте, что Discord открыт на компьютере. Подключение будет повторено.']
   };
+  function updateDiscord() {
+    const key=!state.settings.discordRPC?'off':Object.hasOwn(discordLabels,state.discordStatus)&&state.discordStatus!=='off'?state.discordStatus:'connecting';
+    const indicator=$('discord-connection'),label=indicator.querySelector('strong'),note=$('discord-note');
+    const [title,message]=discordLabels[key];
+    if(indicator.dataset.state!==key)indicator.dataset.state=key;
+    if(label.textContent!==title)label.textContent=title;
+    if(note.textContent!==message)note.textContent=message;
+  }
 
   function updateKey() {
     const saved = state.vpn.hasKey, hasInput = !!$('key').value.trim();
@@ -252,63 +257,90 @@
 
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const stage = $('cinematic'), skip = $('cinematic-skip'), mute = $('cinematic-mute'), film = $('cinematic-film');
-  let introLive=false, introURL=null, introTimer=0, motionTimer=0, mediaRequestID=0;
+  const loading = $('cinematic-loading'), replay = actionButton('cinematicReplay');
+  let introLive=false, introURL=null, introTimer=0, motionTimer=0, mediaRequestID=0, requested=false;
   function showMute() {
     const name=film.muted?'Включить звук заставки':'Выключить звук заставки';
     mute.textContent=film.muted?'Звук выключен':'Звук включён';
     mute.title=name;mute.setAttribute('aria-label',name);mute.setAttribute('aria-pressed',String(film.muted));
   }
   function stopIntro() {
-    introLive=false; ++mediaRequestID;
+    introLive=false;requested=false;++mediaRequestID;
     clearTimeout(introTimer);clearInterval(motionTimer);
-    film.pause();film.onended=film.onerror=null;
+    film.pause();film.onended=film.onerror=film.onplaying=null;
     if (introURL) {
       film.removeAttribute('src');film.load();URL.revokeObjectURL(introURL);introURL=null;
     }
   }
-  function finishIntro() {
+  function finishIntro(reason) {
     if (!introLive) return;
-    stopIntro();send('cinematicDone'); // advance only to welcome, never confirm it
+    stopIntro();send('cinematicDone',{reason});
+  }
+  function requestMedia() {
+    // Embedded windows can become visible shortly after render() on startup.
+    // Wait for that transition instead of falsely marking the film watched.
+    if(introLive && !document.hidden && !requested) {
+      requested=true;send('cinematicMedia');
+    }
   }
   function startIntro() {
-    introLive=true;
-    if (matchMedia(motion.media).matches || document.hidden) {finishIntro();return;}
-    skip.focus({preventScroll:true});film.muted=false;showMute();mute.disabled=true;
-    // Keep an Escape/button immediately available while the bundled file is read.
-    // Avoid a stuck splash if the host, media framework or renderer fails.
-    introTimer=setTimeout(finishIntro,7500);
-    motionTimer=setInterval(()=>{if(matchMedia(motion.media).matches)finishIntro();},250);
-    send('cinematicMedia');
+    introLive=true;requested=false;loading.hidden=false;
+    if(matchMedia(motion.media).matches) {finishIntro('reducedMotion');return;}
+    skip.focus({preventScroll:true});film.muted=state.cinematicMuted===true;showMute();mute.disabled=true;
+    introTimer=setTimeout(()=>finishIntro('unavailable'),7500);
+    motionTimer=setInterval(()=>{
+      if(matchMedia(motion.media).matches)finishIntro('reducedMotion');
+      else requestMedia();
+    },250);
+    requestMedia();
   }
-  async function playCinematic(data) {
+  async function startMedia(id) {
+    if(!introLive || id!==mediaRequestID || document.hidden)return;
+    try {
+      await film.play();
+    } catch (error) {
+      if(!introLive || id!==mediaRequestID || document.hidden)return;
+      if(error.name==='NotAllowedError'&&!film.muted) {
+        film.muted=true;showMute();
+        try {await film.play();} catch (_) {if(introLive&&id===mediaRequestID&&!document.hidden)finishIntro('unavailable');}
+      } else finishIntro('unavailable');
+    }
+  }
+  function playCinematic(data) {
     // No external URL, network permission, remote player bridge or persistent storage.
-    if (!introLive || introURL) return;
-    if (typeof data!=='string' || !data.length || data.length>28*1024*1024) {finishIntro();return;}
+    if (!introLive || introURL || !requested) return;
+    if (typeof data!=='string' || !data.length || data.length>16*1024*1024) {finishIntro('unavailable');return;}
     const id=++mediaRequestID;
     try {
       const decoded=atob(data),bytes=new Uint8Array(decoded.length);
       for(let i=0;i<bytes.length;i++)bytes[i]=decoded.charCodeAt(i);
       if(!introLive || id!==mediaRequestID)return;
       introURL=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));
-      film.onerror=film.onended=finishIntro;
+      film.onerror=()=>finishIntro('unavailable');
+      film.onended=()=>finishIntro('ended');
+      film.onplaying=()=>{loading.hidden=true;};
       film.src=introURL;mute.disabled=false;
-      try { await film.play(); }
-      catch(error) {
-        if(!introLive || id!==mediaRequestID)return;
-        if(error.name!=='NotAllowedError')throw error;
-        // E.g. a WebView policy requires a gesture for audio. Don't block the picture.
-        film.muted=true;showMute();await film.play();
-      }
-    } catch (_) {if(introLive && id===mediaRequestID)finishIntro();}
+      return startMedia(id);
+    } catch (_) {if(introLive && id===mediaRequestID)finishIntro('unavailable');}
   }
   mute.onclick=()=>{
     if(!introLive || !introURL)return;
     film.muted=!film.muted;showMute();
-    if(film.paused)film.play().catch(finishIntro);
+    if(film.paused)startMedia(mediaRequestID);
   };
-  skip.onclick=finishIntro;
-  motion.addEventListener('change',event=>{if(event.matches)finishIntro();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)finishIntro();});
+  skip.onclick=()=>finishIntro('skip');
+  function updateMotion() {
+    const reduced=matchMedia(motion.media).matches;
+    replay.disabled=reduced;$('cinematic-note').hidden=!reduced;
+    if(reduced)finishIntro('reducedMotion');
+  }
+  motion.addEventListener('change',updateMotion);updateMotion();
+  document.addEventListener('visibilitychange',()=>{
+    if(!introLive)return;
+    if(document.hidden)film.pause();
+    else if(introURL && film.paused)startMedia(mediaRequestID);
+    else requestMedia();
+  });
   function focus() {
     if (state.view === 'cinematic') { skip.focus(); return; }
     if (state.view === 'welcome') actionButton('welcomeDone').focus();
@@ -404,7 +436,7 @@
       $('switch-'+key).setAttribute('aria-checked',!!enabled);
     }
     for (const b of all('[data-value]')) b.setAttribute('aria-pressed',s[b.parentElement.dataset.key] === b.dataset.value);
-    if (document.activeElement !== $('discord')) $('discord').value = s.discordClientID || '';
+    updateDiscord();updateMotion();
     updateBands(s);
     if (patch.vpn && last === view && activeTab === 'vpn') updateVpn(v);
   }
@@ -426,7 +458,7 @@
   document.addEventListener('keydown', e => {
     if (state.view === 'cinematic' && ['Escape',' ','Enter'].includes(e.key)) {
       if (e.target===mute && e.key!=='Escape') return; // let Enter/Space activate mute
-      if (!e.isComposing) { e.preventDefault(); if (!e.repeat) finishIntro(); }
+      if (!e.isComposing) { e.preventDefault(); if (!e.repeat) finishIntro('skip'); }
       return;
     }
     if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat) return;

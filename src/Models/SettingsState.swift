@@ -25,7 +25,6 @@ final class SettingsState {
     private static let appearanceKey = "DieCloudeAppearance"
     private static let accentValues = ["mono", "amber", "blue", "system"]
     private static let bandsKey = "equalizerBands"
-    private static let discordClientIDKey = "DiscordClientID"
     static let defaultDiscordClientID = "1305221998971486258"
 
     private let defaults: UserDefaults
@@ -35,12 +34,6 @@ final class SettingsState {
     private(set) var volume: Double
     private(set) var isMuted: Bool
     private(set) var equalizerBands: [Double]
-    private(set) var customDiscordClientID: String
-
-    var discordClientID: String {
-        customDiscordClientID.isEmpty ? Self.defaultDiscordClientID : customDiscordClientID
-    }
-
     init(defaults: UserDefaults = Profile.defaults) {
         self.defaults = defaults
         flags = Self.flagKeys.mapValues { defaults.object(forKey: $0.name) == nil ? $0.initial : defaults.bool(forKey: $0.name) }
@@ -50,18 +43,12 @@ final class SettingsState {
         let savedVolume = (defaults.object(forKey: DefaultsKey.playerVolume) as? NSNumber)?.doubleValue ?? 0.8
         volume = savedVolume.isFinite ? min(1, max(0, savedVolume)) : 0.8
         isMuted = defaults.bool(forKey: DefaultsKey.playerMuted)
-        let savedID = defaults.string(forKey: Self.discordClientIDKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        customDiscordClientID = Self.validID(savedID) && savedID != Self.defaultDiscordClientID ? savedID : ""
         let savedBands = (defaults.array(forKey: Self.bandsKey) as? [NSNumber])?.map(\.doubleValue)
         if let savedBands, savedBands.count == 10, savedBands.allSatisfy(\.isFinite) {
             equalizerBands = savedBands.map { max(-12, min(12, $0)) }
         } else {
             equalizerBands = Array(repeating: 0, count: 10)
         }
-    }
-
-    private static func validID(_ value: String) -> Bool {
-        value.utf8.count <= 20 && value.utf8.allSatisfy { (48...57).contains($0) }
     }
 
     static func boolean(_ value: Any) -> Bool? {
@@ -93,11 +80,6 @@ final class SettingsState {
             }) else { return false }
             equalizerBands = bands.map(\.doubleValue)
             defaults.set(equalizerBands, forKey: Self.bandsKey)
-        case "discordClientID":
-            guard let id = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), Self.validID(id) else { return false }
-            customDiscordClientID = id == Self.defaultDiscordClientID ? "" : id
-            if customDiscordClientID.isEmpty { defaults.removeObject(forKey: Self.discordClientIDKey) }
-            else { defaults.set(id, forKey: Self.discordClientIDKey) }
         default: return false
         }
         return true
@@ -127,7 +109,6 @@ final class SettingsState {
 
     var shellValues: [String: Any] {
         var dict: [String: Any] = flags
-        dict["discordClientID"] = customDiscordClientID
         dict["accent"] = accent
         dict["appearance"] = appearance.rawValue
         dict["equalizerBands"] = equalizerBands
@@ -137,7 +118,6 @@ final class SettingsState {
 
     var engineValues: [String: Any] {
         var dict = shellValues
-        dict.removeValue(forKey: "discordClientID")
         dict.removeValue(forKey: "discordRPC")
         dict["volume"] = volume
         dict["isMuted"] = isMuted

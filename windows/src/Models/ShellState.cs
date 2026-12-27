@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace DieCloud.Models;
 
 // The embedded document has its own channel. None of these commands are available to the player.
-internal readonly record struct ShellCommand(string Action, string? Key = null, JsonElement Value = default, int Index = -1)
+internal readonly record struct ShellCommand(string Action, string? Key = null, JsonElement Value = default, int Index = -1, string? Reason = null)
 {
     internal static ShellCommand? Parse(string json, bool toolbar)
     {
@@ -34,7 +34,10 @@ internal readonly record struct ShellCommand(string Action, string? Key = null, 
             if (action == "vpnConnect" && fields.Count == 2 && root.TryGetProperty("index", out var index)
                 && index.ValueKind == JsonValueKind.Number && index.TryGetInt32(out int n) && n >= 0)
                 return new(action, Index: n);
-            return fields.Count == 1 && action is "close" or "resetDesign" or "updates" or "welcomeDone" or "cinematicDone" or "cinematicMedia"
+            if (action == "cinematicDone" && fields.Count == 2 && root.TryGetProperty("reason", out var reason)
+                && reason.ValueKind == JsonValueKind.String && reason.GetString() is "ended" or "skip" or "reducedMotion" or "unavailable")
+                return new(action, Reason: reason.GetString());
+            return fields.Count == 1 && action is "close" or "resetDesign" or "updates" or "welcomeDone" or "cinematicMedia" or "cinematicReplay"
                 or "retry" or "bypass" or "vpn" or "vpnPing" or "vpnDisconnect"
                 ? new(action) : null;
         }
@@ -53,9 +56,6 @@ internal readonly record struct ShellCommand(string Action, string? Key = null, 
                     settings.Appearance = text; return true;
                 case "accent" when text is "mono" or "blue" or "amber" or "system":
                     settings.Accent = text; return true;
-                case "discordClientID" when text.Length <= 20 && text.All(char.IsAsciiDigit):
-                    settings.DiscordClientID = text.Length == 0 ? SettingsState.DefaultDiscordClientID : text;
-                    return true;
                 default: return false;
             }
         }
@@ -100,6 +100,20 @@ internal sealed class ShellState
     internal bool Welcome { get; set; }
     internal bool Cinematic { get; set; }
     private bool _cinematicMediaSent;
+    private string? _cinematicReturnPanel;
+    internal int CinematicGeneration { get; private set; }
+    internal bool CinematicMuted { get; private set; }
+    internal bool BeginCinematic(bool replay = false, bool muted = false)
+    {
+        if (Cinematic || (replay && (!PanelOpen || Welcome))) return false;
+        Cinematic = true;
+        CinematicGeneration++;
+        CinematicMuted = muted;
+        _cinematicMediaSent = false;
+        _cinematicReturnPanel = replay ? "settings" : null;
+        Panel = null;
+        return true;
+    }
     internal bool ClaimCinematicMedia()
     {
         if (Body != "cinematic" || _cinematicMediaSent) return false;
@@ -110,14 +124,17 @@ internal sealed class ShellState
     {
         if (!Cinematic) return false;
         Cinematic = false;
+        CinematicMuted = false;
+        Panel = _cinematicReturnPanel;
+        _cinematicReturnPanel = null;
         return true;
     }
     internal string? Error { get; private set; }
     internal bool CanBypass { get; private set; }
     internal bool PanelOpen => Panel != null;
     internal string? Panel { get; private set; }
-    internal string? Body => Panel ?? (Cinematic ? "cinematic" : Welcome ? "welcome" : Error != null ? "error" : null);
-    internal bool HidePlayer => Welcome || Error != null;
+    internal string? Body => Cinematic ? "cinematic" : Panel ?? (Welcome ? "welcome" : Error != null ? "error" : null);
+    internal bool HidePlayer => Cinematic || Welcome || Error != null;
 
     internal void ShowError(string reason, bool waitingForVpn)
     {
@@ -133,7 +150,7 @@ internal sealed class ShellState
 
     internal bool ShowPanel(bool vpn)
     {
-        if (Welcome) return false;
+        if (Welcome || Cinematic) return false;
         Panel = vpn ? "vpn" : "settings";
         return true;
     }

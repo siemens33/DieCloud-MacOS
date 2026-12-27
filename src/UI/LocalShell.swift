@@ -14,7 +14,7 @@ final class LocalShell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
                 return ["back", "forward", "home", "reload", "toggleAdBlock",
                         "settings", "vpn", "drag", "maximize"]
             case .panel:
-                return ["close", "set", "resetDesign", "updates", "welcomeDone", "cinematicDone", "cinematicMedia", "retry", "bypass",
+                return ["close", "set", "resetDesign", "updates", "welcomeDone", "cinematicDone", "cinematicMedia", "cinematicReplay", "retry", "bypass",
                         "vpn", "vpnImport", "vpnConnect", "vpnDisconnect", "vpnPing"]
             }
         }

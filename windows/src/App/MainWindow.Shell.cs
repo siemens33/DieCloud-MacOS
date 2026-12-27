@@ -19,6 +19,7 @@ public partial class MainWindow
     private ShellDocument? _toolbar, _body;
     private bool _shellFailed, _shellStarting, _loading = true, _engineError, _canBack, _canForward;
     private bool _saveWarningShown;
+    private int _cinematicWatchdogGeneration = -1;
 
     private async Task StartShellAsync(CancellationToken lifetime)
     {
@@ -57,7 +58,6 @@ public partial class MainWindow
             if (ReferenceEquals(body, _body))
             {
                 RenderShell(focusBody: true);
-                if (_shell.Cinematic) _ = CinematicTimeoutAsync(_windowLifetime.Token);
             }
         }
         catch (Exception ex)
@@ -70,7 +70,7 @@ public partial class MainWindow
     {
         if (_isClosing || _shellFailed) return;
         _shellFailed = true;
-        _shell.CompleteCinematic(); // Retry the local shell directly at the welcome.
+        CompleteCinematic("unavailable"); // Retry the local shell without replaying a failed movie.
         DisposeShell();
         UpdateWebViewVisibility();
         ShellFailureText.Text = exception is WebView2RuntimeNotFoundException
@@ -118,7 +118,7 @@ public partial class MainWindow
         }, focus);
     }
 
-    private void RenderShell(bool focusBody = false, bool openVpn = false)
+    private void RenderShell(bool focusBody = false, bool openVpn = false, bool openServices = false)
     {
         if (_isClosing || _shellFailed) return;
         UpdateWebViewVisibility();
@@ -142,13 +142,18 @@ public partial class MainWindow
             return;
         }
         _body.SetVisible(true);
+        if (_shell.Cinematic && _body.IsReady && _cinematicWatchdogGeneration != _shell.CinematicGeneration)
+        {
+            _cinematicWatchdogGeneration = _shell.CinematicGeneration;
+            _ = CinematicTimeoutAsync(_cinematicWatchdogGeneration, _windowLifetime.Token);
+        }
         _body.Render(new
         {
-            view, version = CurrentVersion, settings = _settings.ShellSettings(),
+            view, version = CurrentVersion, settings = _settings.ShellSettings(), discordStatus = _discordRpc.Status,
             vpn = ShellState.VpnSnapshot(_settings, _vpnConnected, _vpnBusy, _vpnStatus, side),
             error = _shell.Error ?? "", canBypass = _shell.CanBypass,
-            panelOpen = side, engineError = _engineError, loading = _loading
-        }, focusBody, openVpn);
+            panelOpen = side, engineError = _engineError, loading = _loading, cinematicMuted = _shell.CinematicMuted
+        }, focusBody, openVpn, openServices);
     }
 
     private void Notify(string message, bool error = false)
@@ -185,28 +190,50 @@ public partial class MainWindow
         if (!_shell.PanelOpen || !command.TryApply(_settings)) return;
         if (command.Key is "appearance" or "accent") ApplyNativeAppearance();
         if (command.Key == "discordRPC") _discordRpc.SetEnabled(_settings.DiscordRPC);
-        if (command.Key == "discordClientID") _discordRpc.SetClientID(_settings.EffectiveDiscordClientID);
         if (command.Key == "equalizerBands") ScheduleContinuousSave();
         else SavePreferences();
 
         // The local sliders already have the new gains, so avoid echoing every pixel back.
         if (command.Key != "equalizerBands") RenderShell();
-        if (command.Key is not ("discordClientID" or "vpnAutoConnect")) _ = _bridge.PushAllSettingsAsync();
+        if (command.Key is not ("discordRPC" or "vpnAutoConnect")) _ = _bridge.PushAllSettingsAsync();
     }
 
-    private async Task CinematicTimeoutAsync(CancellationToken lifetime)
+    private async Task CinematicTimeoutAsync(int generation, CancellationToken lifetime)
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(9), lifetime);
-            if (!_isClosing) CompleteCinematic();
+            await Task.Delay(TimeSpan.FromSeconds(12), lifetime);
+            if (!_isClosing && _shell.CinematicGeneration == generation) CompleteCinematic("unavailable");
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
     }
 
-    private void CompleteCinematic()
+    private void ReplayCinematic()
     {
-        if (_shell.CompleteCinematic()) RenderShell(focusBody: true);
+        if (!_shell.PanelOpen || _shell.Welcome || _shell.Cinematic) return;
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            _settings.ConsumeCinematic();
+            SavePreferences();
+            Notify("Заставка отключена настройкой уменьшения движения.");
+            return;
+        }
+        if (!_shell.BeginCinematic(replay: true, muted: _nowPlaying.Playing)) return;
+        _cinematicFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        RenderShell(focusBody: true);
+    }
+
+    private void CompleteCinematic(string reason)
+    {
+        if (!_shell.CompleteCinematic()) return;
+        if (reason is "ended" or "skip" or "reducedMotion")
+        {
+            _settings.ConsumeCinematic();
+            SavePreferences();
+        }
+        RenderShell(focusBody: true, openServices: _shell.PanelOpen);
+        if (_shell.PanelOpen && reason == "unavailable") Notify("Не удалось воспроизвести заставку.", error: true);
+        _cinematicFinished.TrySetResult();
     }
 
     private void CompleteWelcome()
@@ -236,7 +263,7 @@ public partial class MainWindow
 
     private async Task NavigateAsync(string action)
     {
-        if (_shell.Welcome) return;
+        if (_shell.Welcome || _shell.Cinematic) return;
         if (_shell.Error != null)
         {
             if (action is "home" or "reload") await RetryAsync(bypass: false);
@@ -275,13 +302,16 @@ public partial class MainWindow
             case "cinematicMedia":
                 if (_shell.ClaimCinematicMedia() && _body is { } body)
                 {
-                    if (!await body.PlayCinematicAsync() && !_isClosing) CompleteCinematic();
+                    int generation = _shell.CinematicGeneration;
+                    if (!await body.PlayCinematicAsync() && !_isClosing && _shell.CinematicGeneration == generation)
+                        CompleteCinematic("unavailable");
                 }
                 return;
-            case "cinematicDone": CompleteCinematic(); return;
+            case "cinematicDone": CompleteCinematic(command.Reason!); return;
+            case "cinematicReplay": ReplayCinematic(); return;
             case "welcomeDone": CompleteWelcome(); return;
         }
-        if (_shell.Welcome) return;
+        if (_shell.Welcome || _shell.Cinematic) return;
         switch (command.Action)
         {
             case "back" or "forward" or "home" or "reload": await NavigateAsync(command.Action); break;
@@ -296,7 +326,8 @@ public partial class MainWindow
                 await _bridge.PushAllSettingsAsync();
                 break;
             case "updates" when _shell.PanelOpen:
-                await _updateManager.CheckForUpdatesAsync(this, silentWhenCurrent: false, cancellationToken: _windowLifetime.Token);
+                await _updateManager.CheckForUpdatesAsync(this, silentWhenCurrent: false, cancellationToken: _windowLifetime.Token,
+                    waitToPresent: WaitForIntroAndWelcomeAsync);
                 break;
             case "retry" when _shell.Body == "error": await RetryAsync(bypass: false); break;
             case "bypass" when _shell.Body == "error" && _shell.CanBypass: await RetryAsync(bypass: true); break;

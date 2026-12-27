@@ -29,4 +29,7 @@ fixture.write_text(page.replace('<head>', '<head><meta http-equiv="Content-Secur
 PY
 xcrun swiftc -warnings-as-errors -D DIECLOUD_UI_SMOKE -target "$(uname -m)-apple-macos14.0" \
     "$root"/src/*/*.swift "$test_root"/*.swift -o "$contents/MacOS/DieCloudTest"
-"$contents/MacOS/DieCloudTest" --temporary-profile
+if [[ "${DIECLOUD_UI_LEGACY_ONLY:-0}" != 1 ]]; then
+    "$contents/MacOS/DieCloudTest" --temporary-profile
+fi
+"$contents/MacOS/DieCloudTest" --temporary-profile --legacy-cinematic-fixture

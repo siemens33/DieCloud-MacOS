@@ -49,15 +49,23 @@ public sealed class SettingsState
     public bool EqualizerNormalization { get; set; } = false;
     public double[] EqualizerBands { get; set; } = new double[10];
     public bool WelcomeShown { get; set; } = false;
-    public bool CinematicShown { get; set; } = false;
+    public bool CinematicShown { get; set; } = false; // Unreliable legacy 5.2.1 marker.
+    public bool ApprovedCinematicAttempted { get; set; } = false;
+    public bool ApprovedCinematicConsumed { get; set; } = false;
 
     internal bool ClaimCinematic(bool reduceMotion)
     {
-        if (WelcomeShown || CinematicShown) return false;
-        // Reserve once before playback. If persistence fails, omit the intro
-        // rather than replaying it on every startup.
-        CinematicShown = true;
+        if (ApprovedCinematicAttempted || ApprovedCinematicConsumed) return false;
+        // Welcome/legacy marker do not prove this movie played in 5.2.1.
+        ApprovedCinematicAttempted = true;
+        if (reduceMotion) ApprovedCinematicConsumed = true;
         return Save() && !reduceMotion;
+    }
+
+    internal void ConsumeCinematic()
+    {
+        ApprovedCinematicAttempted = true;
+        ApprovedCinematicConsumed = true;
     }
 
     // VPN Properties matching macOS
@@ -69,14 +77,9 @@ public sealed class SettingsState
     public List<VPNServer> VpnServers { get; set; } = new();
 
     [JsonIgnore]
-    public string EffectiveDiscordClientID
-    {
-        get
-        {
-            var trimmed = (DiscordClientID ?? "").Trim();
-            return string.IsNullOrEmpty(trimmed) ? DefaultDiscordClientID : trimmed;
-        }
-    }
+    // Keep old profile data for downgrade/backup compatibility, but never use
+    // a stale custom application ID for the one-toggle desktop integration.
+    public string EffectiveDiscordClientID => DefaultDiscordClientID;
 
     private static readonly string SettingsDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DieCloud");
@@ -415,8 +418,7 @@ public sealed class SettingsState
     internal Dictionary<string, object?> ShellSettings()
     {
         var settings = BridgeSettings();
-        var id = EffectiveDiscordClientID;
-        settings["discordClientID"] = id == DefaultDiscordClientID ? "" : id;
+        settings["discordRPC"] = DiscordRPC;
         return settings;
     }
 
@@ -432,7 +434,6 @@ public sealed class SettingsState
             ["artworkHover"] = ArtworkHover,
             ["focus"] = Focus,
             ["adBlock"] = AdBlock,
-            ["discordRPC"] = DiscordRPC,
             ["accent"] = accent,
             // Explicit null clears the previous system color in the shared JS bridge.
             ["accentHex"] = accent == "system" ? ValidateAccentHex(SystemAccentHex) : null,
